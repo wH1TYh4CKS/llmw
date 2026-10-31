@@ -1,0 +1,51 @@
+{
+  "engine": "vllm",
+  "args": [
+    "--model",
+    "/home/user/llm_workflow/data/models/Qwen__Qwen3.6-27B",
+    "--tensor-parallel-size",
+    "2",
+    "--pipeline-parallel-size",
+    "2",
+    "--disable-custom-all-reduce",
+    "--gpu-memory-utilization",
+    "0.9",
+    "--dtype",
+    "bfloat16",
+    "--kv-cache-dtype",
+    "fp8",
+    "--max-model-len",
+    "4096",
+    "--enable-auto-tool-choice",
+    "--tool-call-parser",
+    "qwen3_coder",
+    "--host",
+    "0.0.0.0",
+    "--port",
+    "8000",
+    "--served-model-name",
+    "Qwen/Qwen3.6-27B",
+    "--no-enable-log-requests",
+    "--api-key",
+    "***scrubbed***",
+    "--max-num-seqs",
+    "32"
+  ],
+  "env": {
+    "CUDA_VISIBLE_DEVICES": "0,2,1,3",
+    "NCCL_P2P_LEVEL": "NVL",
+    "PYTORCH_ALLOC_CONF": "expandable_segments:True"
+  },
+  "explanation": [
+    "NVLink pairs=2x2; model 51.8GB \u2265 90% of one pair (48.0GB) \u2192 PP=2 TP=2, CUDA_VISIBLE_DEVICES=0,2,1,3",
+    "tp=2 pp=2 (GPUs=4, model~51.77GB, quant=None)",
+    "disable-custom-all-reduce (NVLink-remap + PP gotcha)",
+    "gpu-memory-utilization=0.9 (free/total per GPU)",
+    "dtype=bfloat16",
+    "kv-cache-dtype=fp8 (e5m2 on Ampere)",
+    "max-model-len=4096 (model=None, KV-budget=4096)",
+    "tool-call-parser=qwen3_coder (auto)",
+    "max-num-seqs=32 (PP sampler-OOM cap)"
+  ],
+  "warnings": []
+}

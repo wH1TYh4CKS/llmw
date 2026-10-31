@@ -1,0 +1,67 @@
+{
+  "gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 3090",
+      "uuid": "GPU-0afdb70f-009b-03c0-15f8-6d6da4fd509d",
+      "vram_total_gb": 24.0,
+      "vram_free_gb": 0.5667724609375,
+      "compute_capability": [
+        8,
+        6
+      ],
+      "nvlink_peers": [
+        2
+      ]
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA GeForce RTX 3090",
+      "uuid": "GPU-9ca92540-8243-b233-90dd-c7b36950dc2b",
+      "vram_total_gb": 24.0,
+      "vram_free_gb": 0.6175537109375,
+      "compute_capability": [
+        8,
+        6
+      ],
+      "nvlink_peers": [
+        3
+      ]
+    },
+    {
+      "index": 2,
+      "name": "NVIDIA GeForce RTX 3090",
+      "uuid": "GPU-d0938609-2d70-e971-f05e-80b031497905",
+      "vram_total_gb": 24.0,
+      "vram_free_gb": 0.6077880859375,
+      "compute_capability": [
+        8,
+        6
+      ],
+      "nvlink_peers": [
+        0
+      ]
+    },
+    {
+      "index": 3,
+      "name": "NVIDIA GeForce RTX 3090",
+      "uuid": "GPU-d82c10d7-c8b3-4f07-9f2e-bf41b14d5227",
+      "vram_total_gb": 24.0,
+      "vram_free_gb": 0.2113037109375,
+      "compute_capability": [
+        8,
+        6
+      ],
+      "nvlink_peers": [
+        1
+      ]
+    }
+  ],
+  "driver_version": "580.159.04",
+  "cuda_runtime": "13.0",
+  "cpu_cores": 24,
+  "ram_total_gb": 91.96427154541016,
+  "ram_free_gb": 87.06547927856445,
+  "gpu_count": 4,
+  "has_nvlink": true
+}

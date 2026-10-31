@@ -1,0 +1,12 @@
+{
+  "running": true,
+  "healthy": true,
+  "engine": "llama-cpp",
+  "repo": "YTan2000/R2-DeepSeek-V4-Flash-0731-TQ3_4S",
+  "pid": 262087,
+  "port": 8000,
+  "uptime_s": 202.87989854812622,
+  "log": "/home/user/llm_workflow/data/logs/llama-cpp-1786603909.log",
+  "admin_port": 8001,
+  "serve_port": 8000
+}

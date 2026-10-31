@@ -1,0 +1,13 @@
+# 270G model store + runtime state
+data/
+graphify-out/
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+*.log
+target/
+__pycache__/
+*.pyc
+.venv/
+*.db
