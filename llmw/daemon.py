@@ -74,6 +74,19 @@ async def _lifespan(app: FastAPI):
     yield
 
 
+def _parse_overrides(raw: str) -> dict[str, Any]:
+    """Decode the `overrides` query string; a malformed value is a 400."""
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(400, f"overrides is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(400, "overrides must be a JSON object")
+    return parsed
+
+
 def build_app() -> FastAPI:
     app = FastAPI(title="llmw admin", version="0.1.0", lifespan=_lifespan)
 
@@ -149,13 +162,13 @@ def build_app() -> FastAPI:
 
     @app.get("/plan", dependencies=[Depends(_auth)])
     async def plan(repo: str, overrides: str = "") -> dict[str, Any]:
+        ov = _parse_overrides(overrides)
         entry = await asyncio.to_thread(catalog.refresh_entry, repo)
         if entry is None:
             entry = await asyncio.to_thread(catalog.get, repo)
         if entry is None:
             raise HTTPException(404, f"unknown repo {repo}; pull it first")
         hw_profile = await asyncio.to_thread(hardware.detect)
-        ov: dict[str, Any] = json.loads(overrides) if overrides else {}
         ov.setdefault("api_key", get_api_token())
         engine = select_engine(entry, ov.get("engine"))
         if engine == "llama-cpp":
