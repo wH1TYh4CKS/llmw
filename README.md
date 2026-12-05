@@ -190,3 +190,7 @@ GGUF files are not used by the vLLM engine (it expects safetensors); serve them 
 ## Known gotcha — LD_LIBRARY_PATH
 
 The host has `LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64` set system-wide. Torch 2.10 in this venv ships its own CUDA 12.9 libs as wheels, and a `libnvJitLink.so.12` mismatch breaks `import vllm` otherwise. `llmw/env.py` prepends the wheel `nvidia/*/lib` dirs whenever we spawn vLLM — so the import works inside the subprocess even though it would fail at the bare shell. Don't strip this if you customize the launcher.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
