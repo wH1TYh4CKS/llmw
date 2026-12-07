@@ -25,7 +25,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pathlib import Path
@@ -218,7 +218,7 @@ def build_app() -> FastAPI:
         return {"stopped": await asyncio.to_thread(backend.stop)}
 
     @app.get("/logs/tail", dependencies=[Depends(_auth)])
-    def logs_tail(which: str = "daemon", lines: int = 30) -> dict[str, Any]:
+    def logs_tail(which: str = "daemon", lines: int = Query(30, ge=1)) -> dict[str, Any]:
         from llmw.config import LOG_DIR
         if which == "daemon":
             pattern = "daemon-*.log"
