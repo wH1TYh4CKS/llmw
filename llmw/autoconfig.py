@@ -17,6 +17,7 @@ a printable prompt the user pastes to Claude; we don't auto-call any API.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from llmw.catalog import ModelEntry
@@ -75,7 +76,7 @@ def _nvlink_remap(hw: HardwareProfile) -> tuple[list[int] | None, int, int]:
     return order, pair_size, len(groups)
 
 
-def _estimate_kv_cache_budget_tokens(hw: HardwareProfile, model: ModelEntry) -> int | None:
+def _estimate_kv_cache_budget_tokens(hw: HardwareProfile, model: ModelEntry) -> int:
     """Very rough: assume KV bytes/token ~= 2 * hidden_size * n_layers. We don't
     have model.json here so we fall back to a coarse heuristic by VRAM headroom.
 
@@ -460,8 +461,6 @@ def plan_llama_cpp(
     the shared fp8-oriented budget is halved — except for the tq3 profile,
     whose compressed KV (q4_0/tq3_0) keeps the full budget.
     """
-    from pathlib import Path
-
     overrides = overrides or {}
     explain: list[str] = []
     warn: list[str] = []

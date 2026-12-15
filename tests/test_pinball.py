@@ -30,6 +30,18 @@ def tick(anim: P.Animator, frames: int) -> P.Pose:
     return pose
 
 
+def ball_of(pose: P.Pose) -> tuple[float, float]:
+    """The ball position; a pose with no ball fails the test instead of passing None on."""
+    assert pose.ball is not None, f"no ball in phase {pose.phase}"
+    return pose.ball
+
+
+def pin_named(anim: P.Animator, name: str) -> P.Pin:
+    pin = P.find_pin(anim.pins, name)
+    assert pin is not None, f"no pin named {name}"
+    return pin
+
+
 def run_until(anim: P.Animator, predicate, limit: int = 400) -> P.Pose:
     """Tick until the pose satisfies `predicate`, or fail loudly. A machine that
     stalls is the failure mode worth catching — the ball must always be going
@@ -85,14 +97,14 @@ def test_question_is_drawn_in_until_the_ball_drops():
     assert len(later) < len(first)
     pose = run_until(anim, in_phase(P.FLOW))
     assert pose.cutscene == "" and pose.ball is not None
-    assert pose.ball[1] < 3            # entered at the top
+    assert ball_of(pose)[1] < 3            # entered at the top
 
 
 # ---------- the fall ----------
 def test_ball_descends_through_the_field():
     anim = animator()
-    start = run_until(anim, in_phase(P.FLOW)).ball[1]
-    assert tick(anim, 12).ball[1] > start
+    start = ball_of(run_until(anim, in_phase(P.FLOW)))[1]
+    assert ball_of(tick(anim, 12))[1] > start
 
 
 def test_ball_never_gets_trapped_in_the_pins():
@@ -115,10 +127,10 @@ def test_grazing_a_pin_deflects_sideways_and_keeps_it_falling():
     anim = animator()
     run_until(anim, in_phase(P.FLOW))
     for _ in range(200):
-        before = anim.pose.ball
+        before = ball_of(anim.pose)
         pose = anim.tick()
         if pose.ding:
-            assert pose.ball[1] >= before[1]        # still heading down
+            assert ball_of(pose)[1] >= before[1]        # still heading down
             assert abs(anim._vx) > 0                # and pushed off-centre
             return
     raise AssertionError("ball never touched a pin")
@@ -143,8 +155,8 @@ def test_bars_fire_when_the_loop_is_not_done():
 def test_the_kicked_ball_actually_rises():
     anim = animator()
     pose = run_until(anim, in_phase(P.KICK))
-    top = pose.ball[1]
-    assert tick(anim, 4).ball[1] < top
+    top = ball_of(pose)[1]
+    assert ball_of(tick(anim, 4))[1] < top
 
 
 def test_each_lap_is_counted():
@@ -168,8 +180,8 @@ def test_dispatch_steers_the_ball_onto_that_pin():
     pose = run_until(anim, in_phase(P.SEEK))
     assert pose.tool == "grep"
     pose = run_until(anim, in_phase(P.HOLD))
-    pin = P.find_pin(anim.pins, "grep")
-    assert abs(pose.ball[0] - pin.x) <= 2 and abs(pose.ball[1] - pin.y) <= 2
+    pin = pin_named(anim, "grep")
+    assert abs(ball_of(pose)[0] - pin.x) <= 2 and abs(ball_of(pose)[1] - pin.y) <= 2
 
 
 def test_ball_stays_on_the_pin_while_the_tool_runs():
@@ -177,10 +189,10 @@ def test_ball_stays_on_the_pin_while_the_tool_runs():
     run_until(anim, in_phase(P.FLOW))
     anim.consume(Event(loop.TOOL_DISPATCHED, {"name": "grep"}))
     run_until(anim, in_phase(P.HOLD))
-    pin = P.find_pin(anim.pins, "grep")
+    pin = pin_named(anim, "grep")
     for _ in range(60):                       # a slow tool: no result event yet
         pose = anim.tick()
-        assert pose.phase == P.HOLD and round(pose.ball[0]) == pin.x
+        assert pose.phase == P.HOLD and round(ball_of(pose)[0]) == pin.x
 
 
 def test_result_glows_the_pin_captions_it_and_releases_the_ball():
@@ -311,7 +323,7 @@ def test_caption_is_drawn_near_the_pin():
     run_until(anim, in_phase(P.HOLD))
     anim.consume(Event(loop.TOOL_RESULT, {"name": "grep", "ok": True, "content": "42 matches"}))
     pose = run_until(anim, lambda p: p.caption == "42 matches")
-    pin = P.find_pin(anim.pins, "grep")
+    pin = pin_named(anim, "grep")
     assert "42 matches" in P.to_text(pose, anim.pins).splitlines()[pin.y - 1]
 
 

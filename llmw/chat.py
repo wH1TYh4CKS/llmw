@@ -21,17 +21,31 @@ from llmw.config import ADVERTISED_HOST, SERVE_PORT
 from llmw.tokens import get_api_token
 
 
+def _running_repo(st: dict[str, Any]) -> str | None:
+    """The served repo name when the backend reports running, else None."""
+    repo = st.get("repo") if st.get("running") else None
+    return repo if isinstance(repo, str) else None
+
+
 def _active_repo(client: AdminClient | None) -> str | None:
     if client:
         try:
             st = client.status()
-            return st.get("repo") if st.get("running") and st.get("healthy") is not False else None
+            return _running_repo(st) if st.get("healthy") is not False else None
         except Exception:
             return None
     from llmw.backends import get_active_backend
     backend = get_active_backend()
     st = backend.status() if backend else {"running": False}
-    return st.get("repo") if st.get("running") else None
+    return _running_repo(st)
+
+
+def _http_error_text(exc: requests.HTTPError, limit: int) -> str:
+    """`<status> <body>` for an HTTPError, or its message when it has no response."""
+    resp = exc.response
+    if resp is None:
+        return str(exc)
+    return f"{resp.status_code} {resp.text[:limit]}"
 
 
 def _vllm_base(host: str | None = None, port: int | None = None) -> str:
@@ -69,6 +83,8 @@ def _stream_chat(
     seen_close = False
     pending: list[str] = []
     for line in r.iter_lines(decode_unicode=True):
+        if isinstance(line, bytes):
+            line = line.decode("utf-8", "replace")
         if not line or not line.startswith("data: "):
             continue
         payload = line[6:]
@@ -138,7 +154,7 @@ def run_oneshot(
                      hide_thinking=not show_thinking)
         return 0
     except requests.HTTPError as exc:
-        print(f"\nvLLM error: {exc.response.status_code} {exc.response.text[:300]}", file=sys.stderr)
+        print(f"\nvLLM error: {_http_error_text(exc, 300)}", file=sys.stderr)
         return 1
     except requests.RequestException as exc:
         print(f"\nvLLM unreachable: {exc}", file=sys.stderr)
@@ -199,7 +215,7 @@ def run_repl(
                 hide_thinking=not show_thinking,
             )
         except requests.HTTPError as exc:
-            print(f"\nvLLM error: {exc.response.status_code} {exc.response.text[:200]}", file=sys.stderr)
+            print(f"\nvLLM error: {_http_error_text(exc, 200)}", file=sys.stderr)
             messages.pop()
             continue
         except requests.RequestException as exc:

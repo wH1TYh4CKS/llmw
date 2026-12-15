@@ -291,11 +291,12 @@ class Animator:
         The ball is never placed on the pin — it is steered into it, so what you
         see is the loop *reaching* for a tool rather than a cut to it.
         """
-        if self._target is None:
+        ball = self.pose.ball
+        if self._target is None or ball is None:
             self._enter(FLOW)
             return
-        self._vx += SEEK_ACCEL if self._target.x > self.pose.ball[0] else -SEEK_ACCEL
-        if self.pose.ball[1] > self._target.y + 1:      # overshot: let the bars help
+        self._vx += SEEK_ACCEL if self._target.x > ball[0] else -SEEK_ACCEL
+        if ball[1] > self._target.y + 1:      # overshot: let the bars help
             self._vy += KICK_VY * 0.25
         self._integrate()
         if self._hit(self._target, CAPTURE_R2, aspect=1.4):
@@ -382,6 +383,8 @@ class Animator:
         for pin in self.pins:
             if pin is skip or not self._hit(pin):
                 continue
+            if self.pose.ball is None:
+                return
             x, _y = self.pose.ball
             side = 1.0 if x >= pin.x else -1.0
             # A pin steers and slows; it never launches. The ball leaves *under*
@@ -407,6 +410,8 @@ class Animator:
     def _fire_kicker(self) -> None:
         """The side bars. This is the loop, made visible: the ball reached the
         bottom without a final answer, so it goes back up for another pass."""
+        if self.pose.ball is None:
+            return
         x, _y = self.pose.ball
         side = "left" if x < self.width / 2 else "right"
         self._vy = KICK_VY
