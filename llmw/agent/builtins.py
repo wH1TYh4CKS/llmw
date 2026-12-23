@@ -18,6 +18,8 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,9 +29,11 @@ MAX_OUTPUT_CHARS = 4000
 BASH_TIMEOUT_S = 30.0
 GREP_MAX_HITS = 60
 
-# Commands that reach outside the workspace or delete broadly. Not a sandbox —
-# a `bash` tool never is — but it turns the obvious foot-guns into a refusal the
-# model can read instead of an incident it has to be forgiven for.
+# Commands that reach outside the workspace or delete broadly. This is a
+# convenience filter, not a fence: it checks program names, then the text runs in
+# a full shell, so `true; rm x` or `find -delete` get through. The real control
+# is that `bash` is off unless the user passes --allow-bash and answers yes to
+# each command.
 BLOCKED = ("sudo", "rm", "shutdown", "reboot", "mkfs", "dd", "kill", "pkill", "systemctl")
 
 
@@ -98,19 +102,40 @@ def blocked_command(command: str) -> str | None:
     return None
 
 
-def register_builtins(registry: Registry, workspace: Workspace) -> Registry:
+Confirm = Callable[[str], bool]
+
+
+def ask_on_terminal(command: str) -> bool:
+    """Show the exact command and wait for y/n. No terminal means no."""
+    if not sys.stdin.isatty():
+        return False
+    print(f"\nagent wants to run:\n  {command}", file=sys.stderr)
+    try:
+        return input("run it? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def register_builtins(registry: Registry, workspace: Workspace, *,
+                      allow_bash: bool = False, confirm: Confirm | None = None) -> Registry:
     """Bind the workspace into the tools and register them.
+
+    `bash` is registered only with `allow_bash`, and then asks `confirm` before
+    every command (a y/n on the terminal by default).
 
     A closure rather than a global: two agents in one process get two fences,
     and tests get a tmp_path one.
     """
 
-    @registry.tool
+    ask = confirm or ask_on_terminal
+
     def bash(command: str) -> str:
-        """Run a shell command in the workspace and return its output. Read-only work only."""
+        """Run a shell command in the workspace and return its output. The user approves each command."""
         offender = blocked_command(command)
         if offender:
             return f"error: refused — {offender!r} is not allowed from this agent"
+        if not ask(command):
+            return "error: the user declined to run this command"
         try:
             proc = subprocess.run(
                 command, shell=True, cwd=workspace.root, text=True,
@@ -121,6 +146,9 @@ def register_builtins(registry: Registry, workspace: Workspace) -> Registry:
         body = (proc.stdout or "") + (proc.stderr or "")
         status = "" if proc.returncode == 0 else f"[exit {proc.returncode}]\n"
         return truncate(status + (body.strip() or "(no output)"))
+
+    if allow_bash:
+        registry.tool(bash)
 
     @registry.tool
     def read_file(path: str) -> str:
@@ -173,7 +201,9 @@ def register_builtins(registry: Registry, workspace: Workspace) -> Registry:
     return registry
 
 
-def default_registry(root: str | os.PathLike[str] | None = None) -> tuple[Registry, Workspace]:
-    """The stock agent: four read-only tools rooted at `root` (default cwd)."""
+def default_registry(root: str | os.PathLike[str] | None = None, *, allow_bash: bool = False,
+                     confirm: Confirm | None = None) -> tuple[Registry, Workspace]:
+    """The stock agent: three read-only tools rooted at `root` (default cwd).
+    `allow_bash` adds a fourth, shell access, that asks before every command."""
     workspace = Workspace.at(root)
-    return register_builtins(Registry(), workspace), workspace
+    return register_builtins(Registry(), workspace, allow_bash=allow_bash, confirm=confirm), workspace

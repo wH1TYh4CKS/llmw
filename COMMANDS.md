@@ -220,14 +220,16 @@ keeps only the answer.
 
 ### Tools the model gets
 
-`bash`, `read_file`, `grep`, `list_dir` — all read-only, all rooted at `--root`
-(default: cwd). Paths resolving outside the root are refused, `sudo`/`rm`/
-`systemctl` and friends are refused as the program of any pipeline segment, and
-every result is truncated to 4 000 chars so one `cat` of a big log cannot eat
-the context window.
+`read_file`, `grep`, `list_dir` — read-only, all rooted at `--root` (default:
+cwd). Paths resolving outside the root are refused, and every result is
+truncated to 4 000 chars so one `cat` of a big log cannot eat the context window.
 
-This is a fence, not a sandbox: `bash` is `bash`. Point `--root` at a repo you
-would let a colleague poke around in.
+`bash` is **off by default**. `llmw agent --allow-bash` adds it, and then you see
+each command and answer y/n before it runs (no terminal means no). Approved
+commands run in a normal shell and can change files and leave the root: the
+program-name filter (`sudo`, `rm`, `systemctl` ...) is a convenience, not a
+fence, and `ls; rm x` gets past it. Approve only what you would type yourself.
+`--allow-bash` cannot be used with `--pinball`.
 
 ### Flags
 
@@ -237,6 +239,7 @@ would let a colleague poke around in.
 | `--max-tokens` | 1024 | per model reply |
 | `--temperature` | 0.0 | |
 | `--think` | off | let the model emit reasoning first (slower) |
+| `--allow-bash` | off | add a shell tool; asks y/n for every command |
 
 ### The pinball screen
 

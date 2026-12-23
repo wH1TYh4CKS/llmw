@@ -663,6 +663,10 @@ def cmd_agent(args: argparse.Namespace) -> int:
         if not prompt:
             print("--pinball needs a prompt", file=sys.stderr)
             return 2
+        if args.allow_bash:
+            print("--allow-bash cannot be combined with --pinball (no place to ask y/n)",
+                  file=sys.stderr)
+            return 2
         # Checked before the UI takes the terminal: an offline agent should be
         # one sentence in the shell, not a board that animates a failure.
         if console.preflight(cfg) is None:
@@ -675,8 +679,8 @@ def cmd_agent(args: argparse.Namespace) -> int:
             return 1
         return run_pinball(prompt, root=args.root, cfg=cfg)
     if prompt:
-        return console.run_oneshot(prompt, root=args.root, cfg=cfg)
-    return console.run_repl(root=args.root, cfg=cfg)
+        return console.run_oneshot(prompt, root=args.root, cfg=cfg, allow_bash=args.allow_bash)
+    return console.run_repl(root=args.root, cfg=cfg, allow_bash=args.allow_bash)
 
 
 def cmd_env(args: argparse.Namespace) -> int:
@@ -990,6 +994,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-tokens", type=int, default=1024)
     sp.add_argument("--temperature", type=float, default=0.0)
     sp.add_argument("--think", action="store_true", help="let the model emit reasoning (slower)")
+    sp.add_argument("--allow-bash", action="store_true",
+                    help="give the agent a shell tool; you answer y/n for every command")
     sp.add_argument("--pinball", action="store_true", help="watch the run on the pinball board (needs the `tui` extra)")
     sp.set_defaults(func=cmd_agent)
 

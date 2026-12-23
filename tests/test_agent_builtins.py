@@ -70,18 +70,76 @@ def test_read_file_missing_is_an_error_string(workspace):
     assert call(reg, "read_file", path="nope.txt").startswith("error: not a file")
 
 
-def test_bash_runs_in_the_workspace(workspace):
+def yes(_command):
+    return True
+
+
+def no(_command):
+    return False
+
+
+def test_default_registry_has_no_bash(workspace):
     reg, _ = default_registry(workspace)
+    assert "bash" not in reg.names()
+    assert "no tool named 'bash'" in call(reg, "bash", command="ls")
+
+
+# Commands that pass the program-name check but reach outside the workspace
+# or change files. Each one must run nothing unless bash is on AND answered yes.
+BYPASSES = [
+    "true;rm -v ../outside.txt",
+    "ls; rm -v ../outside.txt",
+    "env rm -v ../outside.txt",
+    "find .. -name outside.txt -delete",
+    "echo changed > a.txt",
+    "cat ../outside.txt > a.txt",
+]
+
+
+@pytest.fixture
+def two_files(workspace):
+    root = workspace / "root"
+    root.mkdir()
+    (workspace / "outside.txt").write_text("keep", encoding="utf-8")
+    (root / "a.txt").write_text("original", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("command", BYPASSES)
+def test_bypass_commands_run_nothing_by_default(two_files, command):
+    reg, _ = default_registry(two_files)
+    call(reg, "bash", command=command)
+    assert (two_files.parent / "outside.txt").read_text(encoding="utf-8") == "keep"
+    assert (two_files / "a.txt").read_text(encoding="utf-8") == "original"
+
+
+@pytest.mark.parametrize("command", BYPASSES)
+def test_bypass_commands_run_nothing_when_answered_no(two_files, command):
+    reg, _ = default_registry(two_files, allow_bash=True, confirm=no)
+    assert "declined" in call(reg, "bash", command=command)
+    assert (two_files.parent / "outside.txt").read_text(encoding="utf-8") == "keep"
+    assert (two_files / "a.txt").read_text(encoding="utf-8") == "original"
+
+
+def test_allowed_bash_without_a_terminal_declines(workspace, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
+    reg, _ = default_registry(workspace, allow_bash=True)
+    assert "declined" in call(reg, "bash", command="ls")
+
+
+def test_bash_runs_in_the_workspace(workspace):
+    reg, _ = default_registry(workspace, allow_bash=True, confirm=yes)
     assert "notes.txt" in call(reg, "bash", command="ls")
 
 
 def test_bash_reports_exit_code(workspace):
-    reg, _ = default_registry(workspace)
+    reg, _ = default_registry(workspace, allow_bash=True, confirm=yes)
     assert "[exit 1]" in call(reg, "bash", command="exit 1")
 
 
 def test_bash_refuses_blocked(workspace):
-    reg, _ = default_registry(workspace)
+    reg, _ = default_registry(workspace, allow_bash=True, confirm=yes)
     assert "refused" in call(reg, "bash", command="rm notes.txt")
     assert (workspace / "notes.txt").exists()
 

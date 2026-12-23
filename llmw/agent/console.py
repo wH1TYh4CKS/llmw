@@ -76,8 +76,8 @@ def preflight(cfg: LoopConfig | None = None) -> str | None:
 
 
 def run_once(task: str, *, root: str | None = None, cfg: LoopConfig | None = None,
-             quiet: bool = False) -> RunResult:
-    registry, _workspace = default_registry(root)
+             quiet: bool = False, allow_bash: bool = False) -> RunResult:
+    registry, _workspace = default_registry(root, allow_bash=allow_bash)
     return loop.run(task, registry, publish=None if quiet else printer(), cfg=cfg)
 
 
@@ -90,10 +90,11 @@ def run_oneshot(task: str, **kwargs: Any) -> int:
     return 0 if result.ok else 1
 
 
-def run_repl(*, root: str | None = None, cfg: LoopConfig | None = None) -> int:
+def run_repl(*, root: str | None = None, cfg: LoopConfig | None = None,
+             allow_bash: bool = False) -> int:
     """Multi-turn: the message list carries across prompts, so the second turn
     can say "and the other one" and mean it. /reset drops it."""
-    registry, workspace = default_registry(root)
+    registry, workspace = default_registry(root, allow_bash=allow_bash)
     cfg = cfg or LoopConfig()
     model = preflight(cfg)
     if model is None:
