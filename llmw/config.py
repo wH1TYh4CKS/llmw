@@ -39,7 +39,7 @@ ACTIVE_FILE: Path = RUN_DIR / "active.json"
 BIND_HOST: str = _env_str("LLMW_HOST", "0.0.0.0")
 SERVE_PORT: int = _env_int("LLMW_VLLM_PORT", 8000)
 ADMIN_PORT: int = _env_int("LLMW_ADMIN_PORT", 8001)
-ADVERTISED_HOST: str = _env_str("LLMW_ADVERTISED", "192.168.1.10")
+ADVERTISED_HOST: str = _env_str("LLMW_ADVERTISED", "localhost")
 
 # Deprecated aliases — callers should use the SERVE_* names.
 VLLM_PID_FILE: Path = SERVE_PID_FILE

@@ -2,7 +2,7 @@
   "engine": "vllm",
   "args": [
     "--model",
-    "/home/user/llm_workflow/data/models/Qwen__Qwen3.6-27B",
+    "/path/to/llmw/data/models/Qwen__Qwen3.6-27B",
     "--tensor-parallel-size",
     "2",
     "--pipeline-parallel-size",

@@ -1,6 +1,6 @@
 """LD_LIBRARY_PATH helper.
 
-The /home/user/.venv has nvidia-* wheels for CUDA 12.9, but the system has
+The /path/to/venv has nvidia-* wheels for CUDA 12.9, but the system has
 CUDA 12.8 in /usr/local/cuda-12.8/lib64 which gets searched first. We prepend
 the wheel lib dirs so vLLM's torch finds the matching libnvJitLink.so.12.
 

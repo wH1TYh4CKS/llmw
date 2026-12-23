@@ -20,7 +20,7 @@ No vLLM/torch on the Windows side — just HTTP.
 4. On Windows, create `%USERPROFILE%\.llmw\config.json`:
    ```json
    {
-     "server": "http://192.168.1.10",
+     "server": "http://<server-ip>",
      "admin_port": 8001,
      "vllm_port": 8000,
      "token": "sk-llmw-XXXXXXXXXXXXXXXXXXXXXXXXX"
@@ -46,9 +46,9 @@ After `llmw env`, paste the two `$env:OPENAI_BASE_URL = ...` lines into your she
 
 ## Agent integration patterns
 
-- **Cursor**: Settings → Models → Override OpenAI Base URL → `http://192.168.1.10:8000/v1`, paste the token as the API key. Use the model name shown in `llmw status` (e.g. `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ`).
-- **aider**: `aider --openai-api-base http://192.168.1.10:8000/v1 --openai-api-key sk-llmw-... --model openai/<served-model-name>`
-- **Continue.dev (VS Code)**: in `config.json` add a provider with `"apiBase": "http://192.168.1.10:8000/v1"`, the bearer token, and `"model": "<served-model-name>"`.
+- **Cursor**: Settings → Models → Override OpenAI Base URL → `http://<server-ip>:8000/v1`, paste the token as the API key. Use the model name shown in `llmw status` (e.g. `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ`).
+- **aider**: `aider --openai-api-base http://<server-ip>:8000/v1 --openai-api-key sk-llmw-... --model openai/<served-model-name>`
+- **Continue.dev (VS Code)**: in `config.json` add a provider with `"apiBase": "http://<server-ip>:8000/v1"`, the bearer token, and `"model": "<served-model-name>"`.
 
 ## What this script is NOT
 

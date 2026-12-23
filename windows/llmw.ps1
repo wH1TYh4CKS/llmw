@@ -1,8 +1,8 @@
 # llmw.ps1 — Windows companion for the Linux llmw server.
 #
-# Talks to the admin daemon on the Linux side (default http://192.168.1.10:8001)
+# Talks to the admin daemon on the Linux side (default http://<server-ip>:8001)
 # to swap/list/inspect models. For actual inference, point any OpenAI SDK at
-# http://192.168.1.10:8000/v1 with the same bearer token.
+# http://<server-ip>:8000/v1 with the same bearer token.
 #
 # Setup (one-time):
 #   1. Save this file somewhere, e.g. C:\Tools\llmw.ps1
@@ -10,7 +10,7 @@
 #        Set-Alias llmw "C:\Tools\llmw.ps1"
 #   3. On the Linux server run `llmw token show` and put the value into
 #      %USERPROFILE%\.llmw\config.json:
-#        { "server": "http://192.168.1.10", "admin_port": 8001,
+#        { "server": "http://<server-ip>", "admin_port": 8001,
 #          "vllm_port": 8000, "token": "sk-llmw-..." }
 #
 # Usage:
@@ -231,7 +231,7 @@ switch ($Command) {
         $rows = @()
         foreach ($m in $r.models) {
             $isActive = ($m.repo -eq $active)
-            $isDl = $m.local_path -and (Test-Path -ErrorAction SilentlyContinue ($m.local_path -replace '^/.*','\\192.168.1.10\llm_share\models')) # best-effort; server says definitive
+            $isDl = $m.local_path -and (Test-Path -ErrorAction SilentlyContinue ($m.local_path -replace '^/.*',('\\' + ($cfg.server -replace '^https?://','') + '\llm_share\models'))) # best-effort; server says definitive
             $rows += [PSCustomObject]@{
                 repo   = $m.repo
                 size   = if ($m.size_gb) { "{0:N1}GB" -f $m.size_gb } else { "?" }

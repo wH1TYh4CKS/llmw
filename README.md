@@ -1,125 +1,132 @@
 # llmw — self-hosted LLM server for a multi-GPU box
 
-llmw turns a Linux machine with several GPUs (the author's: 4x RTX 3090, joined in NVLink pairs) into a private, OpenAI-compatible AI server for the whole local network. Any laptop or tool on the LAN can use it like a hosted API, but there is no cloud involved and no data leaves the network.
+llmw turns a Linux machine with several NVIDIA GPUs (the author's: 4x RTX 3090, joined in NVLink pairs) into a private, OpenAI-compatible AI server for the local network. It picks the GPUs, the split and the context length for each model, starts vLLM or llama.cpp, and exposes the usual `/v1` API. Nothing leaves the network.
+
+See what it decides without a GPU or a model: `python tools/plan_demo.py` (output below).
+
+## Install
+
+Python 3.10 or newer, Linux.
+
+```bash
+git clone https://github.com/wH1TYh4CKS/llmw.git && cd llmw
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[tui,dev]'      # the llmw command, terminal UI, test tools
+llmw --help
+python -m pytest -q              # no GPU, server or network needed
+```
+
+Serving a model also needs the engine on the server: `pip install vllm` (GPU, CUDA) and/or a `llama-server` binary from llama.cpp. `llmw doctor` reports what is missing.
 
 ## What it does
 
-- Serves open models through vLLM or llama.cpp: two engine adapters behind one interface.
-- Reads the GPU NVLink topology (the fast links between card pairs) and automatically picks the tensor/pipeline-parallel layout (how a model is split across GPUs), GPU memory use and context length.
+- Serves open models through vLLM or llama.cpp: two engine adapters behind one interface (`--engine auto|vllm|llama-cpp`; a `.gguf` file selects llama.cpp).
+- Reads the GPU NVLink topology (the fast links between card pairs) and picks the tensor/pipeline-parallel layout (how a model is split across GPUs), GPU memory use and context length.
 - Admin API (FastAPI, bearer-token auth) for pull / plan / use / stop / status, next to the standard OpenAI-compatible data API.
-- Runs as a systemd user service and re-adopts a model that is still running after a daemon restart.
-- Model catalog that self-heals its metadata (size, context length) from the files on disk.
+- Runs as a systemd user service. A model that is still answering `/health` after a daemon restart is re-adopted; one that is not is stopped (see `KNOWN_ISSUES.md`).
+- Model catalog that rebuilds its metadata (size, context length) from the files on disk.
 - Terminal UI (Textual) and a built-in tool-using chat agent.
 - Windows PowerShell client.
 
-## Tests
+## What the planner decides
 
-283 tests (pytest), all passing.
+`python tools/plan_demo.py 29` on a simulated box of four 24 GB cards with NVLink pairs (0,2) and (1,3), for a 29 GB AWQ model (run on this branch):
 
-## Built with
+```
+NVLink pairs available; model 29.0GB fits one pair → TP=2 PP=1, CUDA_VISIBLE_DEVICES=0,2
+disable-custom-all-reduce (NVLink-remap + PP gotcha)
+gpu-memory-utilization=0.95 (free/total per GPU)
+quantization=awq_marlin (mapped from catalog awq; marlin kernel — bf16-safe + faster)
+kv-cache-dtype=fp8 (e5m2 on Ampere)
+```
 
-Python, FastAPI, vLLM, llama.cpp, pynvml, Textual, systemd.
+A 57 GB model on the same box gets TP=2 PP=2 over all four cards (`python tools/plan_demo.py 57`). `llmw plan <repo>` does the same for a downloaded model on the real hardware. These plans are produced by the planner; no model was served for this README.
 
-## Quick start
+## Quick start (on the GPU server)
 
 ```bash
-# All commands assume the existing venv at /home/user/.venv
-source /home/user/.venv/bin/activate
-
-# 1. Health check
-llmw doctor
-
-# 2. Pull a model (example — pick one from the list below)
+llmw doctor                                   # health check
 llmw pull Qwen/Qwen2.5-Coder-32B-Instruct-AWQ
+llmw plan Qwen/Qwen2.5-Coder-32B-Instruct-AWQ   # preview the flags, no start
+llmw daemon --detach                          # admin API on :8001
+llmw use Qwen/Qwen2.5-Coder-32B-Instruct-AWQ  # serve on :8000
 
-# 3. Preview the autoconfig (no spinup)
-llmw plan Qwen/Qwen2.5-Coder-32B-Instruct-AWQ
+# From another machine on the LAN:
+#   export OPENAI_BASE_URL=http://<server-ip>:8000/v1
+#   export OPENAI_API_KEY=$(llmw token show)  # run on the server
 
-# 4. Serve it (also starts the admin daemon if desired)
-llmw daemon --detach
-llmw use Qwen/Qwen2.5-Coder-32B-Instruct-AWQ
-
-# 5. From any LAN client (Windows, laptop, etc):
-#    export OPENAI_BASE_URL=http://192.168.1.10:8000/v1
-#    export OPENAI_API_KEY=$(llmw token show)
-#    Any OpenAI SDK / Cursor / aider config now hits this server.
-
-# 6. Swap models
-llmw use casperhansen/llama-3.3-70b-instruct-awq
-
-# 7. Stop
-llmw stop          # stop vLLM, leave daemon running
+llmw stop          # stop the model, leave the daemon running
 llmw down          # stop everything
 ```
 
-## Recommended starting models for 4× RTX 3090 (96 GB)
+`llmw use` on a model that is not downloaded yet starts the download inside the request when the daemon is running; run `llmw pull <repo>` first.
 
-vLLM works best with **safetensors** weights; GGUF models are served by the llama.cpp engine. For 96 GB VRAM total, anything up to ~150 B at INT4-AWQ fits comfortably — or up to ~70 B dense in BF16 — on NVLink-paired tensor-parallelism. (Autoconfig currently has an NVLink-pair-aware topology path: see `docs/CLUB3090_REVIEW.md`.)
+## Choosing a model
 
-**Coding (priority):**
+vLLM wants **safetensors** weights; GGUF models are served by the llama.cpp engine. Rule of thumb for weights: parameters in billions × bytes per weight (2 for BF16, about 0.5 for 4-bit), plus room for the KV cache. On 4× 24 GB (96 GB) that is roughly 40B parameters in BF16, or a 70B-class model at 4-bit. The sizes below are approximate download sizes, not measured here.
 
-| Repo | Approx VRAM | Why |
+| Repo | Approx size | Note |
 |---|---|---|
-| `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ` | ~18 GB + KV | best-in-class 32B coder, fits on 1 GPU |
-| `Qwen/Qwen2.5-Coder-7B-Instruct` (fp16) | ~14 GB | fast iteration, single GPU |
-| `bartowski/DeepSeek-Coder-V2-Lite-Instruct-AWQ` | ~10 GB | MoE, very fast tokens/sec |
-
-**General reasoning / chat:**
-
-| Repo | Approx VRAM | Why |
-|---|---|---|
-| `Qwen/Qwen2.5-72B-Instruct-AWQ` | ~40 GB | flagship 72B at INT4 |
-| `casperhansen/llama-3.3-70b-instruct-awq` | ~40 GB | already in your old library |
+| `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ` | ~18 GB + KV | 32B coder, fits on 1 GPU |
+| `Qwen/Qwen2.5-Coder-7B-Instruct` (fp16) | ~14 GB | single GPU |
+| `Qwen/Qwen2.5-72B-Instruct-AWQ` | ~40 GB | 72B at 4-bit |
+| `casperhansen/llama-3.3-70b-instruct-awq` | ~40 GB | Llama 3.3 70B at 4-bit |
 | `Qwen/Qwen2.5-32B-Instruct-AWQ` | ~18 GB | leaves headroom for long context |
 
-**MoE (best tokens/sec/$):**
-
-| Repo | Approx VRAM | Why |
-|---|---|---|
-| `Qwen/Qwen3-Coder-30B-A3B-Instruct` (fp16) | needs ~60 GB; doesn't fit | use AWQ variant if you find one |
-
-**Verifying a candidate before pulling:**
+Check a candidate before serving it:
 
 ```bash
 llmw pull <repo>           # downloads
-llmw plan <repo>           # see the autoconfig flags
-llmw ask-claude <repo>     # prints a prompt you can paste to me if you want a second opinion
+llmw plan <repo>           # shows the flags llmw would use, and warnings
+llmw ask-claude <repo>     # prints a prompt describing the model and the hardware, to paste into any LLM chat for a second opinion
 ```
-
-If you find a quantization format `llmw plan` doesn't recognize, run `llmw ask-claude <repo>` and paste its output to a Claude session; I'll output overriding flags you can pass via `llmw use <repo> --tp 2 --max-model-len 16384` etc.
 
 ## What gets auto-configured
 
-For each model `llmw plan`/`llmw use` produces flags like:
+For each vLLM model `llmw plan`/`llmw use` produces flags like:
 
 ```
 --model <local path>
---tensor-parallel-size {1, 2}       # 2 when model ≥ 20 GB or quantized
---gpu-memory-utilization 0.85       # clamped from free/total VRAM
---dtype bfloat16                    # Ampere supports it
---quantization {awq|gptq|...}       # detected from HF config.json
---kv-cache-dtype auto               # FP8 KV requires CC ≥ 8.9; you have 8.6
+--tensor-parallel-size / --pipeline-parallel-size   # from model size and NVLink pairs
+--gpu-memory-utilization 0.95       # from free/total VRAM, clamped
+--dtype bfloat16                    # when the cards support it
+--quantization {awq_marlin|gptq|...}  # detected from the HF config.json
+--kv-cache-dtype fp8                # fp8 (e5m2) on Ampere
 --max-model-len <N>                 # min(model max, KV-cache budget estimate)
 --host 0.0.0.0 --port 8000
 --served-model-name <repo>
---api-key sk-llmw-…                 # same token as admin daemon
+--api-key sk-llmw-…                 # same token as the admin daemon
 ```
 
 You can override anything via CLI flags (`--tp`, `--max-model-len`) or the `overrides` field on `POST /serve`.
 
+## Tests
+
+```bash
+pip install -e '.[tui,dev]'
+python -m pytest -q
+```
+
+The tests run with no GPU, no server and no network. CI runs them on every push (`.github/workflows/ci.yml`).
+
 ## File layout
 
 ```
-/home/user/llm_workflow/
-├── llmw/                       (Python package, editable-installed)
+llmw/
+├── llmw/                       (Python package)
 │   ├── cli.py                  argparse entry point (`llmw …`)
 │   ├── daemon.py               FastAPI admin (:8001)
 │   ├── client.py               HTTP client used by CLI when daemon is up
-│   ├── backends/vllm.py        subprocess lifecycle for vLLM
+│   ├── backends/               engine adapters: vllm.py, llama_cpp.py (base.py = shared subprocess lifecycle)
 │   ├── autoconfig.py           heuristics → CLI args (incl. NVLink pairs + TP-divisibility guard)
 │   ├── hardware.py             pynvml profiler
 │   ├── catalog.py              model registry (JSON, atomic writes)
 │   ├── downloader.py           HF hub snapshot_download w/ locks
+│   ├── hub_search.py           Hugging Face search for `llmw search`
+│   ├── preempt.py              opt-in `use --preempt`: free GPUs held by other processes
+│   ├── recover.py              reconcile saved state with reality on daemon start
+│   ├── service.py              systemd user-service install
+│   ├── chat.py, agent/         `llmw chat` and the tool-calling `llmw agent`
 │   ├── tokens.py               sk-llmw-* generator + HF token
 │   ├── env.py                  LD_LIBRARY_PATH fix for vLLM subprocess
 │   ├── config.py               paths + ports + GPU labels + env-var overrides
@@ -131,16 +138,18 @@ You can override anything via CLI flags (`--tp`, `--max-model-len`) or the `over
 │       ├── logtail.py          seek-tail of a serving log
 │       ├── logs.py             ring buffer + data/logs/tui.log
 │       └── screens/            dashboard · model_list · deploy · report · quit
-├── data/
+├── data/                       (created at run time, git-ignored)
 │   ├── models/                 HF snapshots (HF_HOME points here)
 │   ├── catalog.json            model registry
 │   ├── api_token               sk-llmw-* (chmod 0600)
 │   ├── logs/                   vLLM stdout + daemon stdout
 │   └── run/                    pid files + active.json
-├── docs/CLUB3090_REVIEW.md     rig verification + club-3090 reference transfer (2026-08-08)
-├── windows/                    (companion stub — see windows/README.md)
+├── tests/                      pytest suite (no GPU needed)
+├── tools/                      plan_demo.py (GPU-free planner demo), fixture capture, role helpers
+├── windows/                    PowerShell client — see windows/README.md
 ├── pyproject.toml
-└── README.md
+├── COMMANDS.md                 command and debug reference
+└── KNOWN_ISSUES.md
 ```
 
 ## `llmw tui` — the manager UI
@@ -181,7 +190,7 @@ Behaviour worth knowing:
 - `:8000` is **vLLM's own OpenAI server**. We don't proxy it — your LAN clients talk to it directly, bearer-authenticated with the same `sk-llmw-*` token.
 - `:8001` is the **admin daemon** — model pull/swap/list/plan/status. Separate process, separate concern. Stays up across model swaps; vLLM restarts under it.
 
-Both bind `0.0.0.0` so anything on `192.168.1.10/24` can reach them. Lock down with a firewall if untrusted devices share the subnet.
+Both bind `0.0.0.0` so anything on your LAN can reach them. Lock down with a firewall if untrusted devices share the subnet.
 
 ## Notes on GGUF models
 

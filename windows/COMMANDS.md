@@ -2,7 +2,7 @@
 
 Companion to Linux-side `../COMMANDS.md`. Windows side is just a thin HTTP driver — no torch/vLLM here.
 
-Linux server defaults: `http://192.168.1.10:8001` (admin) + `http://192.168.1.10:8000` (vLLM).
+Linux server defaults: `http://<server-ip>:8001` (admin) + `http://<server-ip>:8000` (vLLM).
 
 ---
 
@@ -31,7 +31,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.llmw" | Out-Null
 
 $path = "$env:USERPROFILE\.llmw\config.json"
-$json = '{"server":"http://192.168.1.10","admin_port":8001,"vllm_port":8000,"token":"sk-llmw-XXXX"}'
+$json = '{"server":"http://<server-ip>","admin_port":8001,"vllm_port":8000,"token":"sk-llmw-XXXX"}'
 [IO.File]::WriteAllText($path, $json)
 Get-Content $path
 ```
@@ -84,23 +84,23 @@ Output columns: `repo | dl | size | quant | moe | fit | gated`.
 
 ### Persistent env vars
 ```powershell
-setx OPENAI_BASE_URL "http://192.168.1.10:8000/v1"
+setx OPENAI_BASE_URL "http://<server-ip>:8000/v1"
 setx OPENAI_API_KEY  "sk-llmw-XXXX"
 # Open a NEW shell after setx — current one won't see them.
 ```
 
 ### Per-session
 ```powershell
-$env:OPENAI_BASE_URL = 'http://192.168.1.10:8000/v1'
+$env:OPENAI_BASE_URL = 'http://<server-ip>:8000/v1'
 $env:OPENAI_API_KEY  = 'sk-llmw-XXXX'
 ```
 
 ### Cursor
-Settings → Models → Override OpenAI Base URL → `http://192.168.1.10:8000/v1`. Paste token as API key. Model = exact name shown in `llmw status` (e.g. `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ`).
+Settings → Models → Override OpenAI Base URL → `http://<server-ip>:8000/v1`. Paste token as API key. Model = exact name shown in `llmw status` (e.g. `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ`).
 
 ### aider (WSL or pip-installed)
 ```powershell
-aider --openai-api-base http://192.168.1.10:8000/v1 `
+aider --openai-api-base http://<server-ip>:8000/v1 `
       --openai-api-key sk-llmw-XXXX `
       --model openai/<served-model-name>
 ```
@@ -109,7 +109,7 @@ aider --openai-api-base http://192.168.1.10:8000/v1 `
 Add provider in `config.json`:
 ```json
 {
-  "apiBase": "http://192.168.1.10:8000/v1",
+  "apiBase": "http://<server-ip>:8000/v1",
   "apiKey": "sk-llmw-XXXX",
   "model": "<served-model-name>"
 }
@@ -130,7 +130,7 @@ If file contains PowerShell code instead of JSON → rewrite using the `[IO.File
 The config file is malformed. Nuke + rewrite:
 ```powershell
 Remove-Item "$env:USERPROFILE\.llmw\config.json" -Force
-$json = '{"server":"http://192.168.1.10","admin_port":8001,"vllm_port":8000,"token":"sk-llmw-XXXX"}'
+$json = '{"server":"http://<server-ip>","admin_port":8001,"vllm_port":8000,"token":"sk-llmw-XXXX"}'
 [IO.File]::WriteAllText("$env:USERPROFILE\.llmw\config.json", $json)
 ```
 
@@ -143,9 +143,9 @@ notepad $PROFILE
 
 ### Can't reach server (timeout / `Unable to connect`)
 ```powershell
-Test-NetConnection 192.168.1.10 -Port 8001                  # admin reachable?
-Test-NetConnection 192.168.1.10 -Port 8000                  # vLLM reachable?
-ping 192.168.1.10
+Test-NetConnection <server-ip> -Port 8001                  # admin reachable?
+Test-NetConnection <server-ip> -Port 8000                  # vLLM reachable?
+ping <server-ip>
 ```
 If admin port unreachable: daemon down or firewall. SSH to Linux box → `llmw status` / `llmw daemon --detach`.
 
@@ -168,7 +168,7 @@ llmw use <repo>                                           # spin one up (Linux p
 ### Verify raw HTTP path (bypass alias)
 ```powershell
 $tok = (Get-Content "$env:USERPROFILE\.llmw\config.json" | ConvertFrom-Json).token
-Invoke-RestMethod -Uri "http://192.168.1.10:8001/status" `
+Invoke-RestMethod -Uri "http://<server-ip>:8001/status" `
     -Headers @{ Authorization = "Bearer $tok" } | ConvertTo-Json
 ```
 
@@ -193,9 +193,9 @@ Get-Alias llmw                                            # alias target
 
 ```powershell
 $tok = "sk-llmw-XXXX"
-curl.exe -s -H "Authorization: Bearer $tok" http://192.168.1.10:8001/status
-curl.exe -s -H "Authorization: Bearer $tok" "http://192.168.1.10:8001/search?q=qwen-coder&limit=3"
-curl.exe -s -H "Authorization: Bearer $tok" http://192.168.1.10:8000/v1/models
+curl.exe -s -H "Authorization: Bearer $tok" http://<server-ip>:8001/status
+curl.exe -s -H "Authorization: Bearer $tok" "http://<server-ip>:8001/search?q=qwen-coder&limit=3"
+curl.exe -s -H "Authorization: Bearer $tok" http://<server-ip>:8000/v1/models
 ```
 
 Use `curl.exe` (not `curl`) because `curl` in PowerShell is an alias for `Invoke-WebRequest` with different flag syntax.

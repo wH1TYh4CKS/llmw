@@ -4,7 +4,7 @@ Quick reference for daily ops + debugging. Companion: `windows/COMMANDS.md` for 
 
 All commands assume:
 ```bash
-source /home/user/.venv/bin/activate
+source /path/to/venv/bin/activate
 ```
 
 ---
@@ -312,14 +312,14 @@ curl -s -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" \
 
 Set client env once:
 ```
-OPENAI_BASE_URL=http://192.168.1.10:8000/v1
+OPENAI_BASE_URL=http://<server-ip>:8000/v1
 OPENAI_API_KEY=$(llmw token show)
 ```
 
 | Tool | Config |
 |---|---|
-| Cursor | Settings → Models → Override OpenAI Base URL `http://192.168.1.10:8000/v1`, paste token as API key, model = `<served-model-name>` |
-| aider | `aider --openai-api-base http://192.168.1.10:8000/v1 --openai-api-key $TOK --model openai/<repo>` |
+| Cursor | Settings → Models → Override OpenAI Base URL `http://<server-ip>:8000/v1`, paste token as API key, model = `<served-model-name>` |
+| aider | `aider --openai-api-base http://<server-ip>:8000/v1 --openai-api-key $TOK --model openai/<repo>` |
 | Continue.dev | `config.json` provider: `apiBase`, bearer, `model` = `<served-model-name>` |
 | OpenAI SDK | Set env vars → "just works" |
 
@@ -329,8 +329,8 @@ OPENAI_API_KEY=$(llmw token show)
 
 ### Daemon won't start
 ```bash
-ls /home/user/llm_workflow/data/run/         # old pid file?
-cat /home/user/llm_workflow/data/run/admin_daemon.pid
+ls /path/to/llmw/data/run/         # old pid file?
+cat /path/to/llmw/data/run/admin_daemon.pid
 ps -p $(cat data/run/admin_daemon.pid)        # alive?
 rm data/run/admin_daemon.pid                  # if stale
 llmw daemon --detach
@@ -415,7 +415,7 @@ Defaults assume a **headless** Linux box — no Xorg/Wayland eating VRAM, no dis
 | `LLMW_FIT_VRAM_FRACTION` | `0.95` | search `--fit` budget = `total_vram × this` |
 | `LLMW_VLLM_PORT` | `8000` | OpenAI plane |
 | `LLMW_ADMIN_PORT` | `8001` | control plane |
-| `LLMW_ADVERTISED` | `192.168.1.10` | LAN IP advertised in `doctor` output |
+| `LLMW_ADVERTISED` | `localhost` | LAN IP advertised in `doctor` output |
 
 Override by exporting before `llmw daemon` / `llmw use`:
 ```bash
@@ -430,7 +430,7 @@ llmw down && llmw daemon --detach
 ## File layout
 
 ```
-/home/user/llm_workflow/
+/path/to/llmw/
 ├── llmw/                       # Python package (editable install)
 ├── data/
 │   ├── models/                 # HF snapshots
@@ -447,10 +447,9 @@ llmw down && llmw daemon --detach
 
 | Repo | VRAM | Use |
 |---|---|---|
-| `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ` | ~18 GB | coding (best) |
+| `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ` | ~18 GB | coding |
 | `Qwen/Qwen2.5-Coder-7B-Instruct` | ~14 GB | coding (fast) |
-| `Qwen/Qwen2.5-72B-Instruct-AWQ` | ~40 GB | general (flagship) |
+| `Qwen/Qwen2.5-72B-Instruct-AWQ` | ~40 GB | general |
 | `casperhansen/llama-3.3-70b-instruct-awq` | ~40 GB | general (Llama) |
-| `bartowski/DeepSeek-Coder-V2-Lite-Instruct-AWQ` | ~10 GB | MoE, fast tps |
 
 Use `llmw search` to discover more — filter `--quant awq` for sweet spot on 3090.
