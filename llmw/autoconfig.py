@@ -76,15 +76,18 @@ def _nvlink_remap(hw: HardwareProfile) -> tuple[list[int] | None, int, int]:
     return order, pair_size, len(groups)
 
 
-def _estimate_kv_cache_budget_tokens(hw: HardwareProfile, model: ModelEntry) -> int:
+def _estimate_kv_cache_budget_tokens(hw: HardwareProfile, model: ModelEntry,
+                                     gpus: int | None = None) -> int:
     """Very rough: assume KV bytes/token ~= 2 * hidden_size * n_layers. We don't
     have model.json here so we fall back to a coarse heuristic by VRAM headroom.
 
     fp8 KV cache (default) halves per-token bytes vs fp16 → ~4096 tokens/GB.
     Returns a *cap* in tokens. Hard ceiling = 262144 (Qwen3-Next native).
     """
-    free_total = hw.vram_free_per_gpu_gb * hw.gpu_count
-    free_aggregate = max(0.0, free_total - VRAM_HEADROOM_GB * hw.gpu_count)
+    # Only the cards the model is placed on hold its KV cache.
+    n = min(gpus or hw.gpu_count, hw.gpu_count)
+    free_total = hw.vram_free_per_gpu_gb * n
+    free_aggregate = max(0.0, free_total - VRAM_HEADROOM_GB * n)
     weight_gb = float(model.size_gb or 0)
     available_for_kv = max(0.0, free_aggregate - weight_gb)
     kv_gb = available_for_kv * 0.92
@@ -383,7 +386,7 @@ def plan(
         explain.append(f"kv-cache-dtype={kv_dtype} (override)")
 
     max_len_override = overrides.get("max_model_len")
-    cap = _estimate_kv_cache_budget_tokens(hw, model)
+    cap = _estimate_kv_cache_budget_tokens(hw, model, gpus=tp * pp)
     model_max = model.context_length
     if max_len_override is not None:
         chosen = max_len_override

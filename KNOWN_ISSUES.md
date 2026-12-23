@@ -3,7 +3,7 @@
 ## BUG: `llmw use` launches vLLM on the wrong GPU pair (ignores planned CUDA_VISIBLE_DEVICES)
 
 **Filed:** 2026-06-26
-**Severity:** performance (correctness of placement) — ~40% throughput loss under concurrency on multi-GPU NVLink rigs.
+**Severity:** performance (correctness of placement) — about 29% lower throughput under concurrency on the wrong pair (2.90 against 4.07 req/s, table below).
 
 ### Summary
 On the 4× RTX 3090 rig (NVLink pairs `(0,2)` and `(1,3)`), `llmw use <model> --tp 2`
@@ -51,7 +51,8 @@ so the planned `CUDA_VISIBLE_DEVICES` / `NCCL_*` actually reach vLLM. Per-comman
 shell env is also dropped because the daemon, not the `llmw use` invocation, is the
 parent of vLLM — the plan env is the correct source of truth to forward.
 
-### Status: FIXED 2026-08-08 — verified during club-3090 quad-3090 review
+### Status: partly fixed 2026-08-08; still open for `--tp 2`
+The environment hand-off below is fixed. What is not: with `--tp 2` given explicitly, the planner sets `NCCL_P2P_LEVEL=NVL` but not `CUDA_VISIBLE_DEVICES`, so vLLM takes the first two cards. Without `--tp`, the NVLink pair is chosen and pinned. The numbers in the table above come from one run whose raw output was not kept; treat them as indicative.
 Both launch paths now pass the plan env to the subprocess:
 - daemon `/serve` → `backends/vllm.py::start(env_extra=launch.env)` (daemon.py:161)
 - local CLI `cmd_use` → same `env_extra=launch.env` (cli.py:504)
@@ -118,3 +119,6 @@ Live findings during the build:
   (WorkerManager), `App._logger` (backs `MessagePump.log`), and `on_exception`
   (not a hook at all — `App._handle_exception` is). All three are pinned by
   tests so a Textual upgrade fails loudly rather than silently.
+
+## Open: restarting the daemon stops a model that is still loading
+`recover.reconcile_on_startup()` keeps a model only when `/health` answers. A model that is alive but still loading weights is sent SIGTERM and its state is cleared. Wait until the model answers before restarting the daemon. No test covers this file yet.
