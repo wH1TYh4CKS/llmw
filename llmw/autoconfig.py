@@ -447,7 +447,37 @@ def plan(
     return LaunchPlan(args=args, env=env, explanation=explain, warnings=warn)
 
 
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
 def plan_llama_cpp(
+    hw: HardwareProfile,
+    model: ModelEntry,
+    gguf_path: Path,
+    overrides: dict[str, Any] | None = None,
+) -> LaunchPlan:
+    """Plan a llama.cpp launch and add the API key every route needs.
+
+    The per-profile planners below never read `api_key`, so the key is applied
+    here, once, to all of them. A server that listens beyond loopback without
+    a key is refused.
+    """
+    launch = _plan_llama_cpp(hw, model, gguf_path, overrides)
+    key = (overrides or {}).get("api_key")
+    host = (overrides or {}).get("host", BIND_HOST)
+    if key:
+        # llama-cpp-python's CLI uses underscores, llama-server uses a dash.
+        flag = "--api-key" if launch.binary else "--api_key"
+        launch.args += [flag, key]
+    elif host not in _LOOPBACK_HOSTS:
+        raise ValueError(
+            f"refusing to serve llama.cpp on {host} without an api key; "
+            "pass an api key or set host to 127.0.0.1"
+        )
+    return launch
+
+
+def _plan_llama_cpp(
     hw: HardwareProfile,
     model: ModelEntry,
     gguf_path: Path,
