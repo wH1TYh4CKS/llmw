@@ -129,7 +129,17 @@ def is_downloaded(repo: str) -> bool:
     path = local_path_for(repo)
     if not path.is_dir():
         return False
-    # snapshot_download writes config.json; treat its presence as ready.
+    # config.json lands first, so its presence proves nothing about the weights.
+    # An interrupted pull leaves *.incomplete files, or missing shards.
+    if any((path / ".cache" / "huggingface" / "download").glob("*.incomplete")):
+        return False
+    index = path / "model.safetensors.index.json"
+    if index.is_file():
+        try:
+            shards = set(json.loads(index.read_text("utf-8")).get("weight_map", {}).values())
+        except (OSError, ValueError):
+            return False
+        return all((path / name).is_file() for name in shards)
     return (path / "config.json").is_file() or any(path.glob("*.safetensors")) or any(path.glob("*.gguf"))
 
 

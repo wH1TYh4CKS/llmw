@@ -49,7 +49,8 @@ def _hf_home_override() -> Iterator[None]:
 
 def fetch_repo_metadata(repo: str, revision: str = "main") -> dict[str, Any]:
     api = HfApi(token=get_hf_token())
-    info = api.model_info(repo, revision=revision)
+    # files_metadata=True: without it every file size is None and the total is 0.
+    info = api.model_info(repo, revision=revision, files_metadata=True)
     cfg: dict[str, Any] = {}
     tokenizer_cfg: dict[str, Any] = {}
     try:
