@@ -94,7 +94,8 @@ def derive_entry(repo: str, revision: str = "main") -> ModelEntry:
             if tag in lowered:
                 quantization = "bitsandbytes" if tag.startswith("bnb") else tag
                 break
-    family = cfg.get("model_type") or cfg.get("architectures", [None])[0]
+    archs = cfg.get("architectures") or [None]
+    family = cfg.get("model_type") or archs[0]
     ctx = (
         cfg.get("max_position_embeddings")
         or cfg.get("seq_length")
