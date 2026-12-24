@@ -18,7 +18,7 @@ import requests
 from llmw.backends import get_active_backend
 from llmw.client import AdminClient
 from llmw.config import ADVERTISED_HOST, SERVE_PORT
-from llmw.tokens import get_api_token
+from llmw.tokens import get_api_token, mask_text
 
 
 def _running_repo(st: dict[str, Any]) -> str | None:
@@ -45,7 +45,7 @@ def _http_error_text(exc: requests.HTTPError, limit: int) -> str:
     resp = exc.response
     if resp is None:
         return str(exc)
-    return f"{resp.status_code} {resp.text[:limit]}"
+    return f"{resp.status_code} {mask_text(resp.text)[:limit]}"
 
 
 def _vllm_base(host: str | None = None, port: int | None = None) -> str:

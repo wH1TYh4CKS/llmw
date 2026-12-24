@@ -97,7 +97,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         report("vllm import", False, str(exc))
 
     token = tokens.get_api_token(create_if_missing=True)
-    report("api token", bool(token), f"prefix={token.split('-', 2)[1] if token.count('-') >= 2 else '?'}, len={len(token)}")
+    report("api token", bool(token), f"len={len(token)}")
     report("hf token", tokens.get_hf_token() is not None, "set" if tokens.get_hf_token() else "MISSING — `llmw token set-hf <value>` if pulling gated models")
 
     try:
@@ -116,7 +116,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     print()
     print(f"Advertised LAN URL:  http://{ADVERTISED_HOST}:{SERVE_PORT}/v1")
-    print(f"API key:             {token}")
+    print(f"API key:             {tokens.MASK + ' (set)' if token else 'not set'}")
     return 0 if ok else 1
 
 
@@ -769,7 +769,9 @@ def cmd_service(args: argparse.Namespace) -> int:
         if args.follow:
             cmd.append("-f")
         try:
-            subprocess.run(cmd, check=False)
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
+                for line in proc.stdout:
+                    print(tokens.mask_text(line), end="", flush=True)
         except KeyboardInterrupt:
             pass
         return 0

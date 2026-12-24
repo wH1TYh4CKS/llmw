@@ -96,7 +96,7 @@ _KEY_AT_END = re.compile(_KEY_PREFIX + r"[A-Za-z0-9_-]*\Z")
 
 def mask_text(text: str) -> str:
     """Log text for screens and answers: the stored token and every llmw key is replaced."""
-    token = get_api_token()
+    token = _read(API_TOKEN_PATH)  # never creates one: there is nothing to hide then
     return _KEY_SHAPE.sub(MASK, text.replace(token, MASK) if token else text)
 
 

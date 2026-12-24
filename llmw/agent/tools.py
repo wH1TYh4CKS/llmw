@@ -23,6 +23,8 @@ import typing
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from llmw.tokens import mask_text
+
 NAME_TYPES: dict[str, str] = {
     "str": "string", "int": "integer", "float": "number",
     "bool": "boolean", "list": "array", "dict": "object",
@@ -184,10 +186,10 @@ class Registry:
                 "error: arguments were not valid JSON. Send a JSON object matching the schema."
             ))
         try:
-            return ToolResult(call.id, call.name, content=str(tool.fn(**call.arguments)))
+            return ToolResult(call.id, call.name, content=mask_text(str(tool.fn(**call.arguments))))
         except TypeError as exc:
             return ToolResult(call.id, call.name, ok=False,
-                              content=f"error: bad arguments for {call.name}: {exc}")
+                              content=mask_text(f"error: bad arguments for {call.name}: {exc}"))
         except Exception as exc:  # noqa: BLE001 — a tool crash is data, not a loop end
             return ToolResult(call.id, call.name, ok=False,
-                              content=f"error: {type(exc).__name__}: {exc}")
+                              content=mask_text(f"error: {type(exc).__name__}: {exc}"))
