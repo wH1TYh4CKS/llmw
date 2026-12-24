@@ -13,8 +13,9 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import requests
 from huggingface_hub.utils import HfHubHTTPError
@@ -569,15 +570,40 @@ def cmd_use(args: argparse.Namespace) -> int:
         for line in preempt.preview():
             print(f"[preempt] {line}", file=sys.stderr)
     desktop = _Desktop(due=args.preempt and not args.dry_run)
+    with _signals_interrupt(desktop):
+        try:
+            if desktop.due:
+                rec = preempt.preempt(verbose=True)
+                if rec.note:
+                    print(f"# preempt warning: {rec.note}")
+            return _plan_and_start(args, entry, overrides, desktop)
+        except BaseException:  # Ctrl-C, SIGTERM, SIGHUP too
+            desktop.back()  # before the error is shown
+            raise
+
+
+@contextmanager
+def _signals_interrupt(desktop: "_Desktop") -> Iterator[None]:
+    """While the desktop is owed, SIGTERM and SIGHUP end the command like Ctrl-C does."""
+    old: dict[int, Any] = {}
+    raised = False
+
+    def interrupt(signum: int, frame: Any) -> None:
+        nonlocal raised
+        if desktop.due and not raised:  # a second signal must not cut the give-back short
+            raised = True
+            raise SystemExit(128 + signum)
+
+    if desktop.due:
+        for name in ("SIGTERM", "SIGHUP"):
+            sig = getattr(signal, name, None)  # Windows has no SIGHUP
+            if sig is not None and signal.getsignal(sig) != signal.SIG_IGN:  # nohup stays
+                old[sig] = signal.signal(sig, interrupt)
     try:
-        if desktop.due:
-            rec = preempt.preempt(verbose=True)
-            if rec.note:
-                print(f"# preempt warning: {rec.note}")
-        return _plan_and_start(args, entry, overrides, desktop)
-    except BaseException:  # Ctrl-C too
-        desktop.back()  # before the error is shown
-        raise
+        yield
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
 
 
 class _Desktop:

@@ -125,3 +125,57 @@ def test_a_failing_nvidia_smi_is_not_an_empty_card(monkeypatch, answer):
     monkeypatch.setattr(preempt.subprocess, "run",
                         lambda *a, **kw: type("R", (), {"returncode": code, "stdout": out})())
     assert preempt._query_gpu_pids() == (None if code else [])
+
+
+@pytest.fixture
+def signals():
+    """A handler of the test's own, so that a signal nobody takes does not end the test run."""
+    unhandled: list[int] = []
+    old = {sig: signal.signal(sig, lambda n, f: unhandled.append(n)) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    yield unhandled
+    for sig, handler in old.items():
+        signal.signal(sig, handler)
+
+
+@pytest.mark.parametrize("point", ["preempt", "plan", "loading"])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP], ids=["sigterm", "sighup"])
+def test_a_signal_after_preempt_gives_the_desktop_back(monkeypatch, capsys, stack, system, signals, sig, point):
+    repo = stack.vllm_model()
+    state = base.ActiveState(repo="r", pid=1, port=1, engine="vllm", log_path="l", started_at=0.0, args=[])
+    monkeypatch.setattr(base.SubprocessBackend, "start", lambda *a, **kw: state)
+    monkeypatch.setattr(base.SubprocessBackend, "stop", lambda *a, **kw: system.asked.append("server stopped"))
+    monkeypatch.setattr(base.SubprocessBackend, "wait_healthy", lambda *a, **kw: True)
+    owner, name = {"preempt": (preempt, "_wait_gpus_clear"), "plan": (autoconfig, "plan"),
+                   "loading": (base.SubprocessBackend, "wait_healthy")}[point]
+    monkeypatch.setattr(owner, name, lambda *a, **kw: os.kill(os.getpid(), sig) or pytest.fail("went on"))
+    before = signal.getsignal(sig)
+    with pytest.raises(SystemExit) as end:
+        cli.main(["use", repo, "--preempt"])
+    assert end.value.code == 128 + sig
+    stopped = ["server stopped"] if point == "loading" else []
+    assert system.asked == ["stop", "kill", *stopped, "start"]
+    assert signals == [] and signal.getsignal(sig) == before
+
+
+def test_a_second_signal_does_not_cut_the_give_back_short(monkeypatch, capsys, stack, system, signals):
+    repo = stack.vllm_model()
+    real = preempt.restore
+
+    def restore(**kw):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return real(**kw)
+
+    monkeypatch.setattr(preempt, "restore", restore)
+    monkeypatch.setattr(autoconfig, "plan", lambda *a, **kw: os.kill(os.getpid(), signal.SIGHUP))
+    with pytest.raises(SystemExit):
+        cli.main(["use", repo, "--preempt"])
+    assert system.asked == ["stop", "kill", "start"]
+
+
+def test_a_signal_with_another_server_running_leaves_the_desktop_off(monkeypatch, capsys, stack, system, server,
+                                                                    signals):
+    repo = stack.vllm_model()
+    monkeypatch.setattr(autoconfig, "plan", lambda *a, **kw: os.kill(os.getpid(), signal.SIGHUP))
+    with pytest.raises(SystemExit):
+        cli.main(["use", repo, "--preempt"])
+    assert "start" not in system.asked and "the desktop is NOT started" in capsys.readouterr().err
