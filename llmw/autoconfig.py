@@ -425,7 +425,7 @@ def plan(
 
     api_key = overrides.get("api_key")
     if api_key:
-        args += ["--api-key", api_key]
+        env["VLLM_API_KEY"] = api_key  # vLLM reads this; keeps the key out of the process list
 
     max_num_seqs = overrides.get("max_num_seqs")
     if max_num_seqs is None and pp > 1:
@@ -469,10 +469,10 @@ def plan_llama_cpp(
     launch = _plan_llama_cpp(hw, model, gguf_path, overrides)
     key = (overrides or {}).get("api_key")
     host = (overrides or {}).get("host", BIND_HOST)
-    if key:
-        # llama-cpp-python's CLI uses underscores, llama-server uses a dash.
-        flag = "--api-key" if launch.binary else "--api_key"
-        launch.args += [flag, key]
+    if key and launch.binary:
+        launch.env["LLAMA_API_KEY"] = key  # llama-server reads this; keeps the key out of the process list
+    elif key:
+        launch.args += ["--api_key", key]  # llama-cpp-python has no such variable
     elif host not in _LOOPBACK_HOSTS:
         raise ValueError(
             f"refusing to serve llama.cpp on {host} without an api key; "

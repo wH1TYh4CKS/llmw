@@ -95,8 +95,10 @@ For each vLLM model `llmw plan`/`llmw use` produces flags like:
 --max-model-len <N>                 # min(model max, KV-cache budget estimate)
 --host 0.0.0.0 --port 8000
 --served-model-name <repo>
---api-key sk-llmw-…                 # same token as the admin daemon
+VLLM_API_KEY=sk-llmw-…             # environment, not a flag; same token as the admin daemon
 ```
+
+The key is handed to vLLM and to the native `llama-server` through the environment (`VLLM_API_KEY`, `LLAMA_API_KEY`), so it is not in the process list or in any file or answer llmw writes (it shows as `***`). It can still be read by the same user and by root in `/proc/<pid>/environ` and in `data/api_token`, and the Python llama.cpp server (`llama_cpp.server`) has no such variable, so there it stays on the command line and in `ps`.
 
 You can override anything via CLI flags (`--tp`, `--max-model-len`) or the `overrides` field on `POST /serve`.
 

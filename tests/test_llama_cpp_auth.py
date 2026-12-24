@@ -39,7 +39,8 @@ def _plan(runtime, profile, overrides):
 
 def _has_key(launch) -> bool:
     flag = {"--api-key", "--api_key"}
-    return any(a in flag and launch.args[i + 1] == KEY for i, a in enumerate(launch.args[:-1]))
+    return launch.env.get("LLAMA_API_KEY") == KEY or any(
+        a in flag and launch.args[i + 1] == KEY for i, a in enumerate(launch.args[:-1]))
 
 
 @pytest.mark.parametrize("runtime,profile", CASES)

@@ -94,12 +94,12 @@ class Stack:
         catalog.upsert(ModelEntry(repo=repo, size_gb=1.0, context_length=4096, local_path=str(path)))
         return repo
 
-    def llama_model(self, repo: str = "org/gmodel") -> str:
+    def llama_model(self, repo: str = "org/gmodel", runtime: str = "native") -> str:
         path = self.models / repo.replace("/", "__")
         path.mkdir()
         (path / "model.gguf").write_bytes(b"x")
         catalog.upsert(ModelEntry(repo=repo, size_gb=1.0, context_length=4096, local_path=str(path),
-                                  runtime="native", binary="/bin/true"))
+                                  runtime=runtime, binary="/bin/true" if runtime == "native" else None))
         return repo
 
     # -- daemon calls --
