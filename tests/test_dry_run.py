@@ -140,3 +140,28 @@ def test_a_healthy_server_leaves_the_desktop_stopped(monkeypatch, capsys, stack,
     started_server(monkeypatch, system, lambda *a, **kw: True)
     assert cli.main(["use", repo, "--preempt"]) == 0
     assert system == ["stop", "kill"]
+
+
+def test_dry_run_with_an_odd_name_leaves_a_broken_catalog_alone(stack, system):
+    stack.catalog_file.write_text("{ broken")
+    before = tree(stack.root)
+    assert cli.main(["use", "bad name!", "--dry-run"]) == 2
+    assert tree(stack.root) == before
+
+
+def test_dry_run_through_the_daemon_creates_no_key(monkeypatch, capsys, stack, system):
+    repo = stack.vllm_model()
+    (stack.data / "api_token").unlink()
+
+    class Daemon(client.AdminClient):
+        def hw(self):
+            assert self.token  # as the real call: the key is read for the request
+            return {"gpus": [1]}
+
+        def plan(self, *a, **kw):
+            return {}
+
+    monkeypatch.setattr(cli, "_client", Daemon)
+    before = tree(stack.root)
+    assert cli.main(["use", repo, "--dry-run"]) == 1
+    assert "no API key yet" in capsys.readouterr().err and tree(stack.root) == before

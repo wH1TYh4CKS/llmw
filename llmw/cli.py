@@ -50,12 +50,12 @@ def _unpullable(repo: str) -> bool:
     return False
 
 
-def _odd_name(repo: str) -> bool:
+def _odd_name(repo: str, keep_bad: bool = False) -> bool:
     """True, after one line on stderr, when `repo` cannot be a model folder and is not in the catalog."""
     try:
         catalog.local_path_for(repo)
     except ValueError as exc:
-        if catalog.get(repo) is None:
+        if catalog.get(repo, keep_bad=keep_bad) is None:
             print(exc, file=sys.stderr)
             return True
     return False
@@ -507,7 +507,7 @@ def cmd_ask_claude(args: argparse.Namespace) -> int:
 
 # ---------- serve / stop / status / logs ----------
 def cmd_use(args: argparse.Namespace) -> int:
-    if _odd_name(args.repo):
+    if _odd_name(args.repo, keep_bad=args.dry_run):
         return 2
     overrides: dict[str, Any] = {}
     if args.max_model_len:
@@ -545,6 +545,12 @@ def cmd_use(args: argparse.Namespace) -> int:
         print(f"--preempt does nothing with the daemon; on the server run `llmw down`, "
               f"then `llmw use {args.repo} --preempt`", file=sys.stderr)
     if client and args.dry_run:
+        try:  # asking the daemon needs the key, and a dry run creates none
+            tokens.get_api_token(create_if_missing=False)
+        except FileNotFoundError:
+            print("no API key yet, so the daemon was not asked; a dry run creates none "
+                  "(`llmw token show` creates it)", file=sys.stderr)
+            return 1
         if client.hw().get("gpus") == []:  # /plan answers for zero cards too
             raise hardware.NoCard(hardware.NO_CARD)
         _print_json(client.plan(args.repo, overrides=overrides))
