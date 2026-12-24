@@ -212,7 +212,10 @@ def _render_monitor(
     elif status:
         print("Serving: not running")
     print()
-    print(f"{'GPU':<4} {'name':<22} {'util':<28} {'VRAM':<22} {'temp':<10} {'power':<14} {'clocks SM/MEM':<14}")
+    if snap.get("error"):
+        print(f"No NVIDIA card can be read: {snap['error']}")
+    else:
+        print(f"{'GPU':<4} {'name':<22} {'util':<28} {'VRAM':<22} {'temp':<10} {'power':<14} {'clocks SM/MEM':<14}")
     for g in snap.get("gpus", []):
         util = g.get("gpu_util_pct") or 0
         vram_used = g.get("vram_used_gb") or 0

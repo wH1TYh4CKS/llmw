@@ -98,7 +98,10 @@ def snapshot() -> dict[str, Any]:
     import time
     if pynvml is None:
         return {"gpus": [], "ts": time.time(), "error": "pynvml missing"}
-    pynvml.nvmlInit()
+    try:
+        pynvml.nvmlInit()
+    except pynvml.NVMLError as exc:  # no libnvidia-ml, or no driver behind it
+        return {"gpus": [], "ts": time.time(), "error": str(exc)}
     try:
         out: list[dict[str, Any]] = []
         for i in range(pynvml.nvmlDeviceGetCount()):
