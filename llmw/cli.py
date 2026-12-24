@@ -578,7 +578,11 @@ def cmd_use(args: argparse.Namespace) -> int:
             print(f"[preempt] {line}", file=sys.stderr)
     desktop = _Desktop(due=args.preempt and not args.dry_run)
     if desktop.due:  # held until the server is started: no other terminal gives the desktop back
-        desktop.lock = preempt.lock()
+        try:
+            desktop.lock = preempt.lock()
+        except OSError as exc:
+            print("nothing was stopped or started: " + preempt.lock_problem(exc), file=sys.stderr)
+            return 1
         if desktop.lock is None:
             print("a llmw use --preempt or stop --restore is running; nothing was stopped or started",
                   file=sys.stderr)

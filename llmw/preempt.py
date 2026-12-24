@@ -325,6 +325,12 @@ def lock() -> IO | None:
     return lock_file(config.RUN_DIR / "preempt.lock", wait=False)
 
 
+def lock_problem(exc: OSError) -> str:
+    from llmw import config
+    from llmw.backends.base import _lock_line
+    return _lock_line(config.RUN_DIR / "preempt.lock", exc)
+
+
 def restore(verbose: bool = True, held: IO | None = None) -> dict[str, Any]:
     """Re-start whatever preempt() stopped. Idempotent; no-op if no state file.
 
@@ -334,7 +340,13 @@ def restore(verbose: bool = True, held: IO | None = None) -> dict[str, Any]:
     """
     if not PREEMPT_STATE_PATH.is_file():
         return {"restored": False, "reason": "no preempt state file"}
-    mine = None if held else lock()
+    try:
+        mine = None if held else lock()
+    except OSError as exc:
+        reason = lock_problem(exc) + "; then run: llmw stop --restore"
+        if verbose:
+            _say(f"[restore] nothing was started: {reason}", err=True)
+        return {"restored": False, "reason": reason, "damaged": True}
     if not (held or mine):
         reason = ("a llmw use --preempt or stop --restore is running, so nothing was started; "
                   "once it has ended, run: llmw stop --restore")

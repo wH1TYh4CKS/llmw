@@ -54,6 +54,18 @@ def lock_file(path: Path, *, wait: bool) -> IO | None:
     return f
 
 
+def _lock_line(path: Path, exc: OSError) -> str:
+    return (f"{path} cannot be opened ({type(exc).__name__}); "
+            f"run: sudo rm -r {shlex.quote(str(path))}")
+
+
+def _start_lock() -> IO:
+    try:
+        return lock_file(RUN_DIR / START_LOCK, wait=True)
+    except OSError as exc:
+        raise ServerStateUnknown("no server started: " + _lock_line(RUN_DIR / START_LOCK, exc)) from None
+
+
 def _boot_id() -> str:
     try:
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -230,7 +242,10 @@ class SubprocessBackend:
         paths = [p for p in (ACTIVE_FILE, SERVE_PID_FILE) if os.path.lexists(p)]
         if not paths:
             return None
-        lock = lock_file(RUN_DIR / START_LOCK, wait=False)
+        try:
+            lock = lock_file(RUN_DIR / START_LOCK, wait=False)
+        except OSError as exc:
+            return "not cleared: " + _lock_line(RUN_DIR / START_LOCK, exc) + "; llmw stop"
         if lock is None:
             return "not cleared: an llmw server start is running; once it has ended, run: llmw stop"
         with lock:
@@ -343,7 +358,7 @@ class SubprocessBackend:
         env_extra: dict[str, str] | None = None,
         binary: str | None = None,
     ) -> ActiveState:
-        with self._lock, lock_file(RUN_DIR / START_LOCK, wait=True):
+        with self._lock, _start_lock():
             live, unknown = self.server_state()
             existing = self._read_active()
             problems = [f"{path} {why}" for path, why in unknown]
@@ -429,11 +444,12 @@ class SubprocessBackend:
         """False, with the state kept, when the server could not be ended."""
         if self._recorded_alive(state.pid) and not self._end_group(state.pid, timeout):
             return False
-        self._write_active(None)
-        try:  # a serve.pid that names something else, or nothing, stays: it is not proven gone
+        try:  # a file that cannot be removed stays; clear_dead_state says so
+            self._write_active(None)
+            # a serve.pid that names something else, or nothing, stays: it is not proven gone
             if _parse_record(SERVE_PID_FILE.read_text("utf-8"))[0] == state.pid:
                 SERVE_PID_FILE.unlink()
-        except (FileNotFoundError, ValueError):
+        except (OSError, ValueError):
             pass
         return True
 
