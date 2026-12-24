@@ -539,6 +539,9 @@ def cmd_use(args: argparse.Namespace) -> int:
     if args.quant:
         overrides["quant"] = args.quant
     client = _client()
+    if client and args.preempt:  # the daemon may be on another machine: never preempt from here
+        print(f"--preempt does nothing with the daemon; on the server run `llmw down`, "
+              f"then `llmw use {args.repo} --preempt`", file=sys.stderr)
     if client and args.dry_run:
         if client.hw().get("gpus") == []:  # /plan answers for zero cards too
             raise hardware.NoCard(hardware.NO_CARD)
@@ -554,13 +557,23 @@ def cmd_use(args: argparse.Namespace) -> int:
     if entry is None or (not locally_ready and not catalog.is_downloaded(args.repo)):
         if _unpullable(args.repo):
             return 2
+        if args.dry_run:
+            size = f"about {entry.size_gb} GB" if entry and entry.size_gb else "size unknown"
+            print(f"{args.repo} is not downloaded (download: {size}); nothing was downloaded, "
+                  f"run `llmw pull {args.repo}` first", file=sys.stderr)
+            return 1
         entry = downloader.ensure_downloaded(args.repo, "main", progress=lambda m: print(m))
     entry = catalog.refresh_entry(args.repo) or entry
     if args.preempt:
         rec = preempt.preempt(verbose=True)
         if rec.note:
             print(f"# preempt warning: {rec.note}")
-    hw = hardware.require(need_card=True)  # again: free VRAM after preempt
+    try:
+        hw = hardware.require(need_card=True)  # again: free VRAM after preempt
+    except hardware.NoCard:
+        if args.preempt:
+            preempt.restore(verbose=True)  # desktop back before the error is shown
+        raise
     engine = select_engine(entry, args.engine)
     overrides.setdefault("api_key", tokens.get_api_token())
     if engine == "llama-cpp":
