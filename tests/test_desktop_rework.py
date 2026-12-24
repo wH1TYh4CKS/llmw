@@ -180,3 +180,16 @@ def test_daemon_stop_clears_and_says_what_it_cannot(stack, sleeper):
     (stack.run / "serve.pid").write_text("starting")
     answer = stack.client.post("/stop", headers=stack.headers).json()
     assert f"kill {pid}; llmw stop" in answer["not_cleared"]
+
+
+# -- 3. the daemon gives the same plain line --
+
+def test_daemon_serve_gives_the_same_plain_line(capsys, stack, system):
+    system.cards = []
+    repo = stack.vllm_model()
+    (stack.run / "serve.pid").write_text("starting")
+    assert cli.main(["use", repo]) == 1
+    line = capsys.readouterr().err.strip()
+    answer = stack.serve(repo)
+    assert answer.status_code == 409 and answer.json() == {"detail": line}
+    assert "\n" not in line and "llmw stop" in line and stack.started == []

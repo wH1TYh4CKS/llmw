@@ -136,6 +136,10 @@ def build_app() -> FastAPI:
     async def no_card(request: Request, exc: hardware.NoCard) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=503)
 
+    @app.exception_handler(ServerStateUnknown)
+    async def state_unknown(request: Request, exc: ServerStateUnknown) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"ok": True}
