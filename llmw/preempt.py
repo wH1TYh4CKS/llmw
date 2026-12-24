@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from llmw.config import DATA_DIR
 
@@ -318,14 +318,38 @@ def preempt(verbose: bool = True) -> PreemptRecord:
     return record
 
 
-def restore(verbose: bool = True) -> dict[str, Any]:
+def lock() -> IO | None:
+    """One `use --preempt` or give-back at a time: the open lock file, or None when it is taken."""
+    from llmw import config
+    from llmw.backends.base import lock_file
+    return lock_file(config.RUN_DIR / "preempt.lock", wait=False)
+
+
+def restore(verbose: bool = True, held: IO | None = None) -> dict[str, Any]:
     """Re-start whatever preempt() stopped. Idempotent; no-op if no state file.
 
     Starts nothing while a program holds an NVIDIA card: the state file is kept
-    and the result says what holds the cards.
+    and the result says what holds the cards. Starts nothing either while a `use --preempt`
+    runs; that command passes its own lock as `held`.
     """
     if not PREEMPT_STATE_PATH.is_file():
         return {"restored": False, "reason": "no preempt state file"}
+    mine = None if held else lock()
+    if not (held or mine):
+        reason = ("a llmw use --preempt or stop --restore is running, so nothing was started; "
+                  "once it has ended, run: llmw stop --restore")
+        if verbose:
+            _say(f"[restore] {reason}", err=True)
+        return {"restored": False, "reason": reason, "busy": True}
+    try:
+        return _start_units(verbose)
+    finally:
+        if mine:
+            mine.close()
+
+
+def _start_units(verbose: bool) -> dict[str, Any]:
+    """restore() under the lock."""
     try:
         units = _read_units()
     except (OSError, ValueError, RecursionError):

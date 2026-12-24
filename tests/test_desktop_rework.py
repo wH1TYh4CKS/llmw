@@ -193,3 +193,55 @@ def test_daemon_serve_gives_the_same_plain_line(capsys, stack, system):
     answer = stack.serve(repo)
     assert answer.status_code == 409 and answer.json() == {"detail": line}
     assert "\n" not in line and "llmw stop" in line and stack.started == []
+
+
+# -- 4. a second terminal during use --preempt --
+
+def test_stop_restore_starts_nothing_while_use_preempt_runs(monkeypatch, capsys, stack, system):
+    repo = stack.vllm_model()
+    second = []
+    real = autoconfig.plan
+
+    def plan(*a, **kw):
+        second.append((cli.main(["stop", "--restore"]), list(system.asked), cli.main(["use", repo, "--preempt"])))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(autoconfig, "plan", plan)
+    assert cli.main(["use", repo, "--preempt", "--no-wait"]) == 0
+    assert second == [(1, ["stop", "kill"], 1)]
+    assert "use --preempt" in capsys.readouterr().err and "start" not in system.asked
+
+
+def test_the_lock_is_passed_to_the_give_back_and_ends_with_start(monkeypatch, capsys, stack, system):
+    from llmw.backends import base
+    repo = stack.vllm_model()
+
+    def plan_fails(*a, **kw):
+        raise RuntimeError("boom")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(autoconfig, "plan", plan_fails)
+        with pytest.raises(RuntimeError):
+            cli.main(["use", repo, "--preempt"])
+    assert system.asked[-1] == "start"  # its own give-back is not stopped by its own lock
+    held = []
+
+    def probe():
+        with open(stack.run / "preempt.lock", "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held.append(False)
+            except BlockingIOError:
+                held.append(True)
+
+    real = base.SubprocessBackend._write_active
+
+    def write(self, state):
+        if state is not None:  # start() has spawned the server and not yet returned
+            probe()
+        real(self, state)
+
+    monkeypatch.setattr(base.SubprocessBackend, "_write_active", write)
+    monkeypatch.setattr(base.SubprocessBackend, "wait_healthy", lambda *a, **kw: probe() or True)
+    assert cli.main(["use", repo, "--preempt"]) == 0
+    assert held == [True, False]

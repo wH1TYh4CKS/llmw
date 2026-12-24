@@ -577,6 +577,12 @@ def cmd_use(args: argparse.Namespace) -> int:
         for line in preempt.preview():
             print(f"[preempt] {line}", file=sys.stderr)
     desktop = _Desktop(due=args.preempt and not args.dry_run)
+    if desktop.due:  # held until the server is started: no other terminal gives the desktop back
+        desktop.lock = preempt.lock()
+        if desktop.lock is None:
+            print("a llmw use --preempt or stop --restore is running; nothing was stopped or started",
+                  file=sys.stderr)
+            return 1
     with _signals_interrupt(desktop):
         try:
             if desktop.due:
@@ -587,6 +593,8 @@ def cmd_use(args: argparse.Namespace) -> int:
         except BaseException:  # Ctrl-C, SIGTERM, SIGHUP too
             desktop.back()  # before the error is shown
             raise
+        finally:
+            desktop.unlock()
 
 
 @contextmanager
@@ -619,6 +627,12 @@ class _Desktop:
     def __init__(self, due: bool) -> None:
         self.due = due
         self.server: Any = None  # the server this command started
+        self.lock: Any = None  # preempt.lock(), until the server is started
+
+    def unlock(self) -> None:
+        if self.lock:
+            self.lock.close()
+            self.lock = None
 
     def back(self) -> None:
         if not self.due:
@@ -628,7 +642,7 @@ class _Desktop:
             if self.server:
                 self.server.stop()  # a desktop must not start while our server holds the cards
         finally:
-            preempt.restore(verbose=True)
+            preempt.restore(verbose=True, held=self.lock)
 
 
 def _plan_and_start(args: argparse.Namespace, entry: Any, overrides: dict[str, Any], desktop: _Desktop) -> int:
@@ -659,6 +673,7 @@ def _plan_and_start(args: argparse.Namespace, entry: Any, overrides: dict[str, A
     backend = backend_for_engine(engine, runtime=overrides.get("runtime") or (entry.runtime or "python"))
     state = backend.start(entry.repo, launch.args, port=SERVE_PORT, env_extra=launch.env, binary=launch.binary)
     desktop.server = backend
+    desktop.unlock()
     catalog.touch_last_used(entry.repo, launch.args)
     print(f"started {engine} pid={state.pid} port={state.port} engine={state.engine} log={state.log_path}")
     if not args.no_wait:
@@ -704,7 +719,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
     if getattr(args, "restore", False):
         result = preempt.restore(verbose=True)
         _print_json(result)
-        if result.get("holding") or result.get("damaged"):
+        if result.get("holding") or result.get("damaged") or result.get("busy"):
             return 1
     return 1 if left else 0
 

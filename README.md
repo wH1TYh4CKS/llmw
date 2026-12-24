@@ -199,12 +199,17 @@ server runs. It stays off, with the reason and the commands to run printed, when
 - a program or an llmw server holds or may soon hold a card;
 - `nvidia-smi` is missing, fails, does not answer or prints a line that cannot be read;
 - `data/run/active.json` or `data/run/serve.pid` is damaged, or a server start did not finish.
-  In that case `llmw use` starts no server either. Make sure no model server runs, then remove
-  the file.
+  In that case `llmw use` and the daemon start no server either. Run `llmw stop`: it removes the
+  files when nothing lives, and otherwise prints why and the commands to run. Then run
+  `llmw stop --restore` again: with `--restore` an unreadable file is never removed.
+- a `use --preempt` or another `stop --restore` is running.
+
+`serve.pid` holds the boot and the start time of the server, so after a reboot, or when another
+process has the number, it does not block.
 
 `llmw stop --restore` then exits with code 1 and keeps the saved state, so it can be run again.
 It does the same when `data/preempt-state.json` is damaged: start the desktop with `systemctl`,
-then remove that file. Do not run `llmw stop --restore` while a `use --preempt` is still running.
+then remove that file.
 
 ## Why two ports (8000 + 8001)?
 
