@@ -587,6 +587,11 @@ def cmd_use(args: argparse.Namespace) -> int:
             print("a llmw use --preempt or stop --restore is running; nothing was stopped or started",
                   file=sys.stderr)
             return 1
+        blocker = SubprocessBackend.start_blocker()  # before the desktop or a program is touched
+        if blocker:
+            desktop.unlock()
+            print(f"{blocker} (nothing was stopped)", file=sys.stderr)
+            return 1
     with _signals_interrupt(desktop):
         try:
             if desktop.due:

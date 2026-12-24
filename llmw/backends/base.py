@@ -331,6 +331,28 @@ class SubprocessBackend:
                    and "llmw.daemon" not in _argv(n) for n, group, session, tty in _members(pid))
 
     @classmethod
+    def start_blocker(cls) -> str | None:
+        """Why no server may be started now, as one line; None when nothing is in the way.
+        Reads only, so `use --preempt` asks before it stops or ends anything."""
+        try:
+            lock = lock_file(RUN_DIR / START_LOCK, wait=False)
+        except OSError as exc:
+            return "no server started: " + _lock_line(RUN_DIR / START_LOCK, exc)
+        if lock:
+            lock.close()
+        live, unknown = cls.server_state()
+        existing = cls._read_active()
+        problems = [f"{path} {why}" for path, why in unknown]
+        problems += [f"llmw server pid={pid} runs but is not the recorded one"
+                     for pid in live if not existing or pid != existing.pid]
+        if problems:
+            return "no server started: " + "; ".join(problems) + ". To clear it, run: llmw stop"
+        if existing and existing.pid in live and not cls._proven(existing.pid):
+            return (f"no server started: pid {existing.pid} in {ACTIVE_FILE} runs and is not proven to "
+                    "be an llmw server, so it was not ended; run: llmw stop")
+        return None
+
+    @classmethod
     def clear_dead_state(cls) -> str | None:
         """Remove active.json and serve.pid once it is proven that no llmw server lives.
 
@@ -462,23 +484,15 @@ class SubprocessBackend:
         binary: str | None = None,
     ) -> ActiveState:
         with self._lock, _start_lock():
-            live, unknown = self.server_state()
             existing = self._read_active()
-            problems = [f"{path} {why}" for path, why in unknown]
-            problems += [f"llmw server pid={pid} runs but is not the recorded one"
-                         for pid in live if not existing or pid != existing.pid]
-            if problems:
-                raise ServerStateUnknown(
-                    "no server started: " + "; ".join(problems) + ". To clear it, run: llmw stop")
-            if existing and self._recorded_alive(existing.pid):
-                if not replace:
-                    raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")
-                if not self._proven(existing.pid):
-                    raise ServerStateUnknown(
-                        f"no server started: pid {existing.pid} in {ACTIVE_FILE} runs and is not proven to "
-                        "be an llmw server, so it was not ended; run: llmw stop")
-                if not self._stop_locked(existing):
-                    raise RuntimeError(f"the running server (pid {existing.pid}) did not end; no server started")
+            alive = bool(existing) and self._recorded_alive(existing.pid)
+            if alive and not replace:
+                raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")
+            blocker = self.start_blocker()
+            if blocker:
+                raise ServerStateUnknown(blocker)
+            if alive and not self._stop_locked(existing):
+                raise RuntimeError(f"the running server (pid {existing.pid}) did not end; no server started")
             actual_port = port or _extract_port(args) or SERVE_PORT
             log_path = LOG_DIR / f"{self.engine}-{int(time.time())}.log"
             env = build_subprocess_env(extra=env_extra or None)

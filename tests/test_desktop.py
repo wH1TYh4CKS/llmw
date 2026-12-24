@@ -69,7 +69,12 @@ def fail(error):
 @pytest.fixture
 def server(stack):
     """Another llmw server: a sleeping process in its own group stands for it."""
-    pid = os.posix_spawn("/bin/sleep", ["sleep", "60"], os.environ, setsid=True)
+    here = os.getcwd()
+    os.chdir(stack.run)  # llmw starts its servers in data/run
+    try:
+        pid = os.posix_spawn("/bin/sleep", ["sleep", "60"], os.environ, setsid=True)
+    finally:
+        os.chdir(here)
     stack.active_file.write_text(
         '{"repo": "org/other", "pid": %d, "port": 1, "log_path": "l", "started_at": 0, "args": []}' % pid)
     yield pid

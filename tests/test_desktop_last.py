@@ -157,3 +157,21 @@ def test_a_server_of_the_older_version_is_still_ended(stack, system, sleeper):
     (stack.run / "serve.pid").write_text(str(pid))
     stack.active_file.write_text(active(pid))
     assert cli.main(["stop"]) == 0 and not base.SubprocessBackend._pid_alive(pid)
+
+
+@pytest.mark.parametrize("case", ["broken active.json", "mark", "unrecorded server", "program not proven"])
+def test_use_preempt_touches_nothing_when_no_server_can_be_started(capsys, stack, system, sleeper, case):
+    repo = stack.vllm_model()
+    if case == "broken active.json":
+        stack.active_file.write_text("{ broken")
+    elif case == "mark":
+        (stack.run / "serve.pid").write_text("starting")
+    elif case == "unrecorded server":
+        (stack.run / "serve.pid").write_text(str(sleeper(cwd=stack.run)))
+    else:
+        stack.active_file.write_text(active(sleeper()))
+    assert cli.main(["use", repo, "--preempt"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "no server started" in err
+    assert system.asked == [] and system.desktop and system.cards and stack.started == []
+    assert not preempt.PREEMPT_STATE_PATH.exists()
