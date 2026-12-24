@@ -82,6 +82,14 @@ def _model_name(repo: str) -> str:
     return repo
 
 
+def _plan_llama_cpp(hw_profile, entry, gguf_path, overrides):
+    """A refused llama.cpp plan (for example no key on a network address) is a 422 with its text."""
+    try:
+        return autoconfig.plan_llama_cpp(hw_profile, entry, gguf_path, overrides=overrides)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 def _parse_overrides(raw: str) -> dict[str, Any]:
     """Decode the `overrides` query string; a malformed value is a 400."""
     if not raw:
@@ -183,7 +191,7 @@ def build_app() -> FastAPI:
         if engine == "llama-cpp":
             from llmw.catalog import resolve_gguf
             gguf_path = resolve_gguf(entry.local_path or repo, ov.get("quant"))
-            launch = autoconfig.plan_llama_cpp(hw_profile, entry, gguf_path, overrides=ov)
+            launch = _plan_llama_cpp(hw_profile, entry, gguf_path, ov)
         else:
             launch = autoconfig.plan(hw_profile, entry, overrides=ov)
         return {"engine": engine, **launch.to_dict()}
@@ -205,7 +213,7 @@ def build_app() -> FastAPI:
         if engine == "llama-cpp":
             from llmw.catalog import resolve_gguf
             gguf_path = resolve_gguf(entry.local_path or body.repo, overrides.get("quant"))
-            launch = autoconfig.plan_llama_cpp(hw_profile, entry, gguf_path, overrides=overrides)
+            launch = _plan_llama_cpp(hw_profile, entry, gguf_path, overrides)
         else:
             launch = autoconfig.plan(hw_profile, entry, overrides=overrides)
         state = await asyncio.to_thread(
