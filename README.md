@@ -193,23 +193,37 @@ Behaviour worth knowing:
 then starts the model. If that fails, or is ended by Ctrl-C, SIGTERM or SIGHUP, the desktop is
 started again, under the same rule as `llmw stop --restore`.
 
-The desktop is started only when it is proven that no program holds an NVIDIA card and no llmw
-server runs. It stays off, with the reason and the commands to run printed, when:
+The desktop is started only when `nvidia-smi` lists no program on an NVIDIA card and llmw's two
+state files, `data/run/active.json` and `data/run/serve.pid`, show no live server and nothing
+unknown. It stays off, with the reason printed, when:
 
-- a program or an llmw server holds or may soon hold a card;
+- a program is on a card, or a server named in either file is alive;
 - `nvidia-smi` is missing, fails, does not answer or prints a line that cannot be read;
-- `data/run/active.json` or `data/run/serve.pid` is damaged, or a server start did not finish.
-  In that case `llmw use` and the daemon start no server either. Run `llmw stop`: it removes the
-  files when nothing lives, and otherwise prints why and the commands to run. Then run
-  `llmw stop --restore` again: with `--restore` an unreadable file is never removed.
+- a file is damaged, a server start did not finish, the two files name different servers, or
+  `serve.pid` has a boot or start time that does not fit a process that may be a model server.
+  In these cases `llmw use` and the daemon start no server either, and `use --preempt` refuses
+  before it stops or ends anything. Run `llmw stop`: it removes the files when nothing lives,
+  and otherwise prints why. Then run `llmw stop --restore` again;
 - a `use --preempt` or another `stop --restore` is running.
 
-`serve.pid` holds the boot and the start time of the server, so after a reboot, or when another
-process has the number, it does not block.
+One file never cancels what the other says. A state file of a server llmw cannot see (both files
+missing or both wrong) cannot keep the desktop off; only `nvidia-smi` can then.
 
-`llmw stop --restore` then exits with code 1 and keeps the saved state, so it can be run again.
-It does the same when `data/preempt-state.json` is damaged: start the desktop with `systemctl`,
-then remove that file.
+`llmw stop`, `stop --restore` and `use` end a recorded server, and print a `kill` command for one,
+only when it is proven to be llmw's: `serve.pid` holds its current boot and start time, or it runs
+detached from any terminal in `data/run`. No `kill` command is printed for other programs on the
+cards; they are listed, and ending them is up to you.
+
+`serve.pid` holds the boot and the start time of the server. After a reboot, or when another
+program has the number, the record does not block if that program is clearly no model server.
+The bare number of an older version is treated the same way. A live process that `active.json`
+alone names does block.
+
+`llmw stop --restore` exits with code 1 and keeps the saved state while the desktop stays off, so
+it can be run again. It does the same when `data/preempt-state.json` is damaged: start the desktop
+with `systemctl`, then remove that file. Without a running daemon, `--restore` removes no
+unreadable state file in the same command. With a daemon, the daemon's stop may remove such a
+file once nothing lives, and the desktop is then started in the same command.
 
 ## Why two ports (8000 + 8001)?
 
