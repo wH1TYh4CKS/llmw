@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from huggingface_hub.utils import HfHubHTTPError
 
 from llmw import autoconfig, catalog, chat, downloader, hardware, hub_search, preempt, service, tokens
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
@@ -35,6 +36,16 @@ def _print_json(obj: Any) -> None:
 def _client() -> AdminClient | None:
     c = AdminClient()
     return c if c.is_up() else None
+
+
+def _unpullable(repo: str) -> bool:
+    """True, after one line on stderr, when `repo` cannot be a Hub repo name."""
+    try:
+        catalog.local_path_for(repo)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return True
+    return False
 
 
 def _odd_name(repo: str) -> bool:
@@ -300,7 +311,7 @@ def cmd_token(args: argparse.Namespace) -> int:
 
 # ---------- catalog / pull / list / remove ----------
 def cmd_pull(args: argparse.Namespace) -> int:
-    if _odd_name(args.repo):
+    if _unpullable(args.repo):
         return 2
     client = _client()
     if client:
@@ -521,6 +532,8 @@ def cmd_use(args: argparse.Namespace) -> int:
     entry = catalog.get(args.repo)
     locally_ready = entry is not None and _locally_ready(entry)
     if entry is None or (not locally_ready and not catalog.is_downloaded(args.repo)):
+        if _unpullable(args.repo):
+            return 2
         entry = downloader.ensure_downloaded(args.repo, "main", progress=lambda m: print(m))
     entry = catalog.refresh_entry(args.repo) or entry
     if args.preempt:
@@ -1059,6 +1072,9 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except requests.HTTPError as exc:
         print(_http_text(exc), file=sys.stderr)
+        return 1
+    except HfHubHTTPError as exc:  # pull/use without the daemon
+        print(downloader.hub_error(exc, getattr(args, "repo", "the repo"))[1], file=sys.stderr)
         return 1
 
 
