@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from llmw import autoconfig, catalog, chat, downloader, hardware, hub_search, preempt, service, tokens
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
 from llmw.client import AdminClient
@@ -33,6 +35,17 @@ def _print_json(obj: Any) -> None:
 def _client() -> AdminClient | None:
     c = AdminClient()
     return c if c.is_up() else None
+
+
+def _odd_name(repo: str) -> bool:
+    """True, after one line on stderr, when `repo` cannot be a model folder and is not in the catalog."""
+    try:
+        catalog.local_path_for(repo)
+    except ValueError as exc:
+        if catalog.get(repo) is None:
+            print(exc, file=sys.stderr)
+            return True
+    return False
 
 
 # ---------- doctor ----------
@@ -287,6 +300,8 @@ def cmd_token(args: argparse.Namespace) -> int:
 
 # ---------- catalog / pull / list / remove ----------
 def cmd_pull(args: argparse.Namespace) -> int:
+    if _odd_name(args.repo):
+        return 2
     client = _client()
     if client:
         result = client.pull(args.repo, args.revision)
@@ -399,6 +414,8 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
+    if _odd_name(args.repo):
+        return 2
     client = _client()
     if client:
         _print_json(client.remove(args.repo))
@@ -418,6 +435,8 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
+    if _odd_name(args.repo):
+        return 2
     overrides: dict[str, Any] = {}
     if args.engine:
         overrides["engine"] = args.engine
@@ -458,6 +477,8 @@ def cmd_ask_claude(args: argparse.Namespace) -> int:
 
 # ---------- serve / stop / status / logs ----------
 def cmd_use(args: argparse.Namespace) -> int:
+    if _odd_name(args.repo):
+        return 2
     overrides: dict[str, Any] = {}
     if args.max_model_len:
         overrides["max_model_len"] = args.max_model_len
@@ -1017,10 +1038,28 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _http_text(exc: requests.HTTPError) -> str:
+    """The text the daemon gave, on one line."""
+    resp = exc.response
+    if resp is None:
+        return " ".join(str(exc).split())
+    try:
+        detail = resp.json()["detail"]
+    except (ValueError, KeyError, TypeError):
+        detail = resp.text or str(exc)
+    if not isinstance(detail, str):
+        detail = json.dumps(detail)
+    return " ".join(detail.split())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except requests.HTTPError as exc:
+        print(_http_text(exc), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
