@@ -155,7 +155,7 @@ def test_an_unreadable_server_state_keeps_the_desktop_off(capsys, stack, system,
 def test_serve_pid_alone_keeps_the_desktop_off(capsys, stack, system, spawned):
     system.cards, system.desktop = [], False
     preempt.PREEMPT_STATE_PATH.write_text('{"stopped_units": ["display-manager.service"]}')
-    proc = base.subprocess.Popen(["x"], start_new_session=True)
+    proc = base.subprocess.Popen(["x"], start_new_session=True, cwd=stack.run)
     (stack.run / "serve.pid").write_text(str(proc.pid))
     assert cli.main(["stop", "--restore"]) == 1
     assert system.asked == [] and f"kill {proc.pid}" in capsys.readouterr().err

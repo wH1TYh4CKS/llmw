@@ -68,7 +68,7 @@ def owe_desktop(system):
 # -- 1. a stale serve.pid does not block --
 
 @pytest.mark.parametrize("stale", ["other boot", "other start time", "mark of an earlier boot",
-                                   "active.json too", "unreadable active.json"])
+                                   "active.json too"])
 def test_a_stale_serve_pid_does_not_block_use(capsys, stack, system, sleeper, stale):
     system.cards = []
     repo = stack.vllm_model()
@@ -76,15 +76,23 @@ def test_a_stale_serve_pid_does_not_block_use(capsys, stack, system, sleeper, st
     text = {"other boot": f"{pid} {OTHER_BOOT} {start_time(pid)}",
             "other start time": f"{pid} {boot_id()} {int(start_time(pid)) - 1}",
             "mark of an earlier boot": f"starting {OTHER_BOOT}",
-            "active.json too": f"{pid} {OTHER_BOOT} {start_time(pid)}",
-            "unreadable active.json": f"{pid} {OTHER_BOOT} {start_time(pid)}"}[stale]
+            "active.json too": f"{pid} {OTHER_BOOT} {start_time(pid)}"}[stale]
     (stack.run / "serve.pid").write_text(text)
     if stale == "active.json too":
         stack.active_file.write_text(active(pid))
-    if stale == "unreadable active.json":
-        stack.active_file.write_text("")
     assert cli.main(["use", repo, "--no-wait"]) == 0, capsys.readouterr().err
     assert alive(pid) and len(stack.started) == 1
+
+
+def test_an_unreadable_active_json_is_not_cancelled_by_an_old_serve_pid(capsys, stack, system, sleeper):
+    system.cards = []
+    repo = stack.vllm_model()
+    pid = sleeper()
+    (stack.run / "serve.pid").write_text(f"{pid} {OTHER_BOOT} {start_time(pid)}")
+    stack.active_file.write_text("")
+    assert cli.main(["use", repo, "--no-wait"]) == 1
+    assert "active.json names no server" in capsys.readouterr().err.replace(str(stack.run) + "/", "")
+    assert alive(pid) and stack.started == []
 
 
 def test_a_record_that_matches_the_running_process_still_counts(capsys, stack, system, sleeper):
@@ -148,7 +156,7 @@ def test_stop_keeps_the_files_while_a_server_may_live(capsys, stack, system, sle
 
 
 def test_stop_names_a_server_that_only_serve_pid_knows(capsys, stack, system, sleeper):
-    pid = sleeper()
+    pid = sleeper(cwd=stack.run)
     (stack.run / "serve.pid").write_text(str(pid))
     assert cli.main(["stop"]) == 1
     err = capsys.readouterr().err

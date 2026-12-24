@@ -96,28 +96,93 @@ def _record(pid: int) -> str:
     return f"{pid} {boot} {start}" if boot and start else str(pid)
 
 
-def _parse_record(text: str) -> tuple[int, bool, bool]:
-    """serve.pid as (number or 0, that server is proven gone, written in an earlier boot).
+def _members(pid: int):
+    """(number, group, session, terminal) of what runs as `pid` or in the process group it leads."""
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as f:
+                fields = f.read().rsplit(b")", 1)[1].split()  # state ppid pgrp session tty
+        except (OSError, IndexError):
+            continue
+        if len(fields) > 4 and fields[0] != b"Z" and pid in (int(entry), int(fields[2])):
+            yield int(entry), int(fields[2]), int(fields[3]), int(fields[4])
 
-    It holds "pid boot start", the older bare "pid", or the mark "starting boot"."""
+
+def _mine(pid: int) -> bool:
+    try:
+        return os.stat(f"/proc/{pid}").st_uid == os.getuid()
+    except OSError:
+        return False
+
+
+def _cwd(pid: int) -> str | None:
+    try:
+        return os.readlink(f"/proc/{pid}/cwd")
+    except OSError:
+        return None
+
+
+def _argv(pid: int) -> list[str]:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return f.read().decode(errors="replace").split("\0")
+    except OSError:
+        return []
+
+
+def _model_server(argv: list[str]) -> bool:
+    """A command that serves a model, whoever started it."""
+    modules = ("vllm.entrypoints.openai.api_server", "vllm.entrypoints.api_server", "llama_cpp.server")
+    binaries = {"llama-server", os.path.basename(os.environ.get("LLMW_LLAMA_BINARY") or "llama-server")}
+    return any(a in modules or os.path.basename(a) in binaries
+               or (os.path.basename(a) == "vllm" and argv[i + 1:i + 2] == ["serve"])
+               for i, a in enumerate(argv))
+
+
+def _may_be_server(pid: int) -> bool:
+    """A live process of this user that works in data/run, or serves a model."""
+    run_dir = os.path.realpath(RUN_DIR)
+    return any(_mine(n) and (_cwd(n) == run_dir or _model_server(_argv(n))) for n, *_ in _members(pid))
+
+
+def _clearly_no_server(pid: int) -> bool:
+    """Something runs under this number, and none of it can be a server llmw started."""
+    run_dir = os.path.realpath(RUN_DIR)
+    found = [n for n, *_ in _members(pid)]
+    return bool(found) and not any(
+        _model_server(_argv(n)) or (_mine(n) and _cwd(n) in (run_dir, None)) for n in found)
+
+
+def _parse_record(text: str) -> tuple[int, bool, bool]:
+    """serve.pid as (number or 0, this file no longer speaks of a live server, bare number).
+
+    It holds "pid boot start", the older bare "pid", or the mark "starting boot". A boot or start
+    time that does not fit a process that may be a server leaves it unknown (number 0)."""
     parts, now = text.split(), _boot_id()
     if parts[:1] == [STARTING]:
-        earlier = len(parts) == 2 and _other_boot(parts[1], now)
-        return 0, earlier, earlier
+        return 0, len(parts) == 2 and _other_boot(parts[1], now), False
     if len(parts) not in (1, 3) or not (parts[0].isascii() and parts[0].isdigit()):
         return 0, False, False
     pid = int(parts[0])
     if pid <= 1:
         return 0, False, False
     if len(parts) == 1:
-        return pid, False, False
+        return pid, False, True
     boot, start = parts[1], parts[2]
-    if _other_boot(boot, now):
-        return pid, True, True
-    if not (_BOOT_ID.fullmatch(boot) and start.isdigit()):
-        return 0, False, False
+    formed = bool(_BOOT_ID.fullmatch(boot)) and start.isdigit()
+    other = _other_boot(boot, now)
     current = _start_time(pid)  # another process may have the number now
-    return pid, bool(current) and current != start, False
+    if formed and not other and not (current and current != start):
+        return pid, False, False
+    if _may_be_server(pid) or not (formed or other):
+        return 0, False, False
+    return pid, True, False
 
 
 class ServerStateUnknown(RuntimeError):
@@ -194,8 +259,7 @@ class SubprocessBackend:
         No server lives only when both are empty."""
         live: dict[int, str] = {}
         unknown: list[tuple[Path, str]] = []
-        if cls._serve_record()[2]:  # both files are from before the last boot
-            return live, unknown
+        named: dict[Path, int] = {}
         for path in (ACTIVE_FILE, SERVE_PID_FILE):
             try:
                 text = path.read_text("utf-8")
@@ -215,8 +279,14 @@ class SubprocessBackend:
             if pid <= 1:
                 why = "names no server: damaged, or a server start did not finish"
                 unknown.append((path, why))
-            elif cls._recorded_alive(pid):
+                continue
+            alive = cls._recorded_alive(pid)
+            if alive:
                 live.setdefault(pid, name)
+            if alive or path == ACTIVE_FILE or not cls._leftover(pid):
+                named[path] = pid
+        if len(set(named.values())) > 1:
+            unknown.append((SERVE_PID_FILE, f"names another server than {ACTIVE_FILE.name}"))
         return live, unknown
 
     @classmethod
@@ -227,12 +297,16 @@ class SubprocessBackend:
             return 0, False, False
 
     @classmethod
+    def _leftover(cls, pid: int) -> bool:
+        """serve.pid holds this number from before (another boot or start time, or the older bare
+        number), and what runs under it now is clearly no llmw server."""
+        number, gone, bare = cls._serve_record()
+        return number == pid and (gone or bare) and _clearly_no_server(pid)
+
+    @classmethod
     def _recorded_alive(cls, pid: int) -> bool:
-        """_server_alive for a number read from a file: not the same server after a boot or a reuse."""
-        number, gone, earlier = cls._serve_record()
-        if earlier or (gone and number == pid):
-            return False
-        return cls._server_alive(pid)
+        """_server_alive for a number read from a file."""
+        return not cls._leftover(pid) and cls._server_alive(pid)
 
     @classmethod
     def clear_dead_state(cls) -> str | None:
