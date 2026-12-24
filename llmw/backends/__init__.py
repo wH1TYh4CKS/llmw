@@ -60,7 +60,7 @@ def _listdir(path: str):
     if not p.is_dir():
         return []
     try:
-        return list(p.rglob("*.gguf"))
+        return [f for pattern in ("*.gguf", "*.safetensors") for f in p.rglob(pattern)]
     except OSError:
         return []
 
