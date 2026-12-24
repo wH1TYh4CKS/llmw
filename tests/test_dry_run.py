@@ -34,9 +34,10 @@ def system(monkeypatch, tmp_path):
     monkeypatch.setattr(preempt, "PREEMPT_STATE_PATH", tmp_path / "preempt-state.json")
     monkeypatch.setattr(preempt, "_systemctl", lambda *a: (0 if a[-1] == "display-manager.service" else 3, ""))
     monkeypatch.setattr(preempt, "_systemctl_with_sudo", lambda verb, unit: (seen.append(verb), (0, ""))[1])
-    monkeypatch.setattr(preempt, "_gpu_compute_pids",
-                        lambda: [{"pid": 999999999, "name": "made-up-server", "vram_mb": 100.0}])
-    monkeypatch.setattr(preempt, "_kill_pid", lambda *a, **kw: seen.append("kill") or True)
+    cards = [{"pid": 999999999, "name": "made-up-server", "vram_mb": 100.0}]
+    monkeypatch.setattr(preempt, "_gpu_compute_pids", lambda: list(cards))
+    monkeypatch.setattr(preempt, "_query_gpu_pids", lambda: list(cards))
+    monkeypatch.setattr(preempt, "_kill_pid", lambda *a, **kw: seen.append("kill") or cards.clear() or True)
     monkeypatch.setattr(preempt, "_wait_gpus_clear", lambda *a, **kw: True)
     return seen
 

@@ -661,7 +661,9 @@ def cmd_stop(args: argparse.Namespace) -> int:
             stopped = backend.stop()
             print("stopped" if stopped else "nothing running")
     if getattr(args, "restore", False):
-        _print_json(preempt.restore(verbose=True))
+        result = preempt.restore(verbose=True)
+        _print_json(result)
+        return 1 if result.get("holding") else 0
     return 0
 
 
