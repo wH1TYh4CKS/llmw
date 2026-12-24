@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 from dataclasses import dataclass, asdict, field
@@ -125,14 +126,22 @@ def touch_last_used(repo: str, args: Iterable[str] | None = None) -> None:
         _save_raw(raw)
 
 
+_REPO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,95}(?:/[A-Za-z0-9_][A-Za-z0-9._-]{0,95})?")
+
+
 def local_path_for(repo: str) -> Path:
     """Where a repo's snapshot lives on disk (independent of catalog)."""
+    if not _REPO.fullmatch(repo):
+        raise ValueError(f"not a model name: {repo[:80]!r}")
     safe = repo.replace("/", "__")
     return MODELS_DIR / safe
 
 
 def is_downloaded(repo: str) -> bool:
-    path = local_path_for(repo)
+    try:
+        path = local_path_for(repo)
+    except ValueError:
+        return False
     if not path.is_dir():
         return False
     # config.json lands first, so its presence proves nothing about the weights.
@@ -279,7 +288,10 @@ def refresh_entry(repo: str) -> ModelEntry | None:
     entry = get(repo)
     if entry is None:
         return None
-    path = local_path_for(repo)
+    try:
+        path = local_path_for(repo)
+    except ValueError:
+        return entry
     if not path.is_dir():
         return entry
     cfg = _read_local_config(path)

@@ -73,6 +73,15 @@ async def _lifespan(app: FastAPI):
     yield
 
 
+def _model_name(repo: str) -> str:
+    """A repo name that cannot be a model folder is a 422, never a 500."""
+    try:
+        catalog.local_path_for(repo)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return repo
+
+
 def _parse_overrides(raw: str) -> dict[str, Any]:
     """Decode the `overrides` query string; a malformed value is a 400."""
     if not raw:
@@ -125,6 +134,7 @@ def build_app() -> FastAPI:
 
     @app.post("/catalog/pull", dependencies=[Depends(_auth)])
     async def pull(body: PullBody) -> dict[str, Any]:
+        _model_name(body.repo)
         loop = asyncio.get_event_loop()
         entry = await loop.run_in_executor(
             None, lambda: downloader.ensure_downloaded(body.repo, body.revision)
@@ -180,6 +190,7 @@ def build_app() -> FastAPI:
 
     @app.post("/serve", dependencies=[Depends(_auth)])
     async def serve(body: ServeBody) -> dict[str, Any]:
+        _model_name(body.repo)
         entry = catalog.get(body.repo)
         if entry is None or not catalog.is_downloaded(body.repo):
             entry = await asyncio.to_thread(downloader.ensure_downloaded, body.repo, body.revision)
@@ -240,6 +251,7 @@ def build_app() -> FastAPI:
 
     @app.get("/progress", dependencies=[Depends(_auth)])
     def progress(repo: str) -> dict[str, Any]:
+        _model_name(repo)
         from llmw.config import MODELS_DIR
         safe = repo.replace("/", "__")
         d = Path(MODELS_DIR) / safe
