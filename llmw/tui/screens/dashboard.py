@@ -166,6 +166,7 @@ class Dashboard(Vertical):
     }
     #banner { padding: 0 1; height: auto; color: $accent; text-style: bold; }
     #serving { padding: 0 1; height: auto; color: $foreground; }
+    #gpu-error { padding: 0 1; height: auto; color: $warning; display: none; }
     #proc-table { height: auto; max-height: 10; }
     #logstrip { padding: 0 1; height: auto; color: $text-muted; }
     """
@@ -173,6 +174,7 @@ class Dashboard(Vertical):
     def compose(self):
         yield Static(id="banner")
         yield Static(id="serving")
+        yield Static(id="gpu-error", markup=False)
         yield GpuCards()
         yield ProcTable()
         yield Static(id="logstrip")
@@ -185,6 +187,9 @@ class Dashboard(Vertical):
 
     def show_snapshot(self, snapshot: GpuSnapshot, statics: tuple[GpuStatic, ...],
                       serve_pid: int | None) -> None:
+        reason = self.query_one("#gpu-error", Static)
+        reason.update(f"No NVIDIA card can be read: {snapshot.error}" if snapshot.error else "")
+        reason.display = bool(snapshot.error)
         self.query_one(GpuCards).show(snapshot, statics)
         self.query_one(ProcTable).show(proc_rows(snapshot, serve_pid))
 

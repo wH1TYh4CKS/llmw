@@ -104,7 +104,11 @@ def snapshot() -> dict[str, Any]:
         return {"gpus": [], "ts": time.time(), "error": str(exc)}
     try:
         out: list[dict[str, Any]] = []
-        for i in range(pynvml.nvmlDeviceGetCount()):
+        try:
+            count = pynvml.nvmlDeviceGetCount()
+        except pynvml.NVMLError as exc:
+            return {"gpus": [], "ts": time.time(), "error": str(exc)}
+        for i in range(count):
             try:
                 h = pynvml.nvmlDeviceGetHandleByIndex(i)
             except pynvml.NVMLError as exc:

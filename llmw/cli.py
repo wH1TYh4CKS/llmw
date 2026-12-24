@@ -214,6 +214,8 @@ def _render_monitor(
     print()
     if snap.get("error"):
         print(f"No NVIDIA card can be read: {snap['error']}")
+    elif not snap.get("gpus"):
+        print("No NVIDIA card was found")
     else:
         print(f"{'GPU':<4} {'name':<22} {'util':<28} {'VRAM':<22} {'temp':<10} {'power':<14} {'clocks SM/MEM':<14}")
     for g in snap.get("gpus", []):
@@ -295,7 +297,12 @@ def cmd_hw(args: argparse.Namespace) -> int:
     if client:
         _print_json(client.hw())
     else:
-        _print_json(hardware.detect().to_dict())
+        try:
+            hw = hardware.detect()
+        except Exception as exc:  # as broad as doctor's GPU check
+            print(f"No NVIDIA card can be read: {exc}", file=sys.stderr)
+            return 1
+        _print_json(hw.to_dict())
     return 0
 
 

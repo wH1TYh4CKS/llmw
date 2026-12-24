@@ -137,7 +137,10 @@ def build_app() -> FastAPI:
 
     @app.get("/hw", dependencies=[Depends(_auth)])
     async def hw() -> dict[str, Any]:
-        return await asyncio.to_thread(lambda: hardware.detect().to_dict())
+        try:
+            return await asyncio.to_thread(lambda: hardware.detect().to_dict())
+        except Exception as exc:
+            raise HTTPException(503, f"No NVIDIA card can be read: {exc}") from exc
 
     @app.get("/gpu", dependencies=[Depends(_auth)])
     async def gpu_snapshot() -> dict[str, Any]:
