@@ -25,6 +25,13 @@ import requests
 from llmw.config import ACTIVE_FILE, LOG_DIR, RUN_DIR, SERVE_PID_FILE, SERVE_PORT, ensure_dirs
 from llmw.tokens import mask_args, open_private
 
+STARTING = "starting"  # in serve.pid from before a server is spawned until its number is known
+KILL_WAIT_S = 5.0  # how long a killed server may take to be gone
+
+
+class ServerStateUnknown(RuntimeError):
+    """A server may live that the saved state does not name; nothing is started on top of it."""
+
 
 @dataclass
 class ActiveState:
@@ -71,15 +78,72 @@ class SubprocessBackend:
             raise
 
     @staticmethod
-    def _read_active() -> ActiveState | None:
+    def _parse_active(text: str) -> ActiveState | None:
+        try:
+            data = json.loads(text)
+            known = {f for f in ActiveState.__dataclass_fields__}
+            state = ActiveState(**{k: v for k, v in data.items() if k in known})
+        except Exception:
+            return None
+        return state if type(state.pid) is int and state.pid > 1 else None
+
+    @classmethod
+    def _read_active(cls) -> ActiveState | None:
         if not ACTIVE_FILE.is_file():
             return None
         try:
-            data = json.loads(ACTIVE_FILE.read_text("utf-8"))
-            known = {f for f in ActiveState.__dataclass_fields__}
-            return ActiveState(**{k: v for k, v in data.items() if k in known})
-        except Exception:
+            return cls._parse_active(ACTIVE_FILE.read_text("utf-8"))
+        except (OSError, ValueError):
             return None
+
+    @classmethod
+    def server_state(cls) -> tuple[dict[int, str], list[tuple[Path, str]]]:
+        """The llmw servers that live ({pid: name}) and the files that leave it unknown.
+
+        No server lives only when both are empty."""
+        live: dict[int, str] = {}
+        unknown: list[tuple[Path, str]] = []
+        for path in (ACTIVE_FILE, SERVE_PID_FILE):
+            try:
+                text = path.read_text("utf-8")
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as exc:
+                unknown.append((path, f"cannot be read ({type(exc).__name__})"))
+                continue
+            if path == ACTIVE_FILE:
+                state = cls._parse_active(text)
+                pid, name = (state.pid, f"repo={state.repo}") if state else (0, "")
+            else:
+                number = text.strip()
+                pid, name = (int(number) if number.isascii() and number.isdigit() else 0), "repo=unknown"
+            if pid <= 1:
+                why = "names no server: damaged, or a server start did not finish"
+                unknown.append((path, why))
+            elif cls._server_alive(pid):
+                live.setdefault(pid, name)
+        return live, unknown
+
+    @classmethod
+    def _server_alive(cls, pid: int) -> bool:
+        """The server or anything in the process group it leads (its workers) still runs."""
+        if cls._pid_alive(pid):
+            return True
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return False
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/stat", "rb") as f:
+                    fields = f.read().rsplit(b")", 1)[1].split()  # state ppid pgrp
+            except (OSError, IndexError):
+                continue
+            if len(fields) > 2 and fields[0] != b"Z" and int(fields[2]) == pid:
+                return True
+        return False
 
     @staticmethod
     def _pid_alive(pid: int) -> bool:
@@ -110,31 +174,80 @@ class SubprocessBackend:
         binary: str | None = None,
     ) -> ActiveState:
         with self._lock:
+            live, unknown = self.server_state()
             existing = self._read_active()
-            if existing and self._pid_alive(existing.pid):
+            problems = [f"{path} {why}" for path, why in unknown]
+            problems += [f"llmw server pid={pid} runs but is not the recorded one"
+                         for pid in live if not existing or pid != existing.pid]
+            if problems:
+                raise ServerStateUnknown(
+                    "no server started: " + "; ".join(problems) + ". Make sure no llmw model server runs "
+                    f"(end it), then remove {ACTIVE_FILE.name} and {SERVE_PID_FILE.name} in {SERVE_PID_FILE.parent}")
+            if existing and self._server_alive(existing.pid):
                 if not replace:
                     raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")
-                self._stop_locked(existing)
+                if not self._stop_locked(existing):
+                    raise RuntimeError(f"the running server (pid {existing.pid}) did not end; no server started")
             actual_port = port or _extract_port(args) or SERVE_PORT
             log_path = LOG_DIR / f"{self.engine}-{int(time.time())}.log"
             env = build_subprocess_env(extra=env_extra or None)
             cmd = self.build_command(args, binary=binary)
-            with open_private(log_path) as log:
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env=env,
-                    start_new_session=True,
-                    cwd=str(RUN_DIR),
+            self._write_active(None)  # a stale one must not let `stop` clear the mark below
+            proc = None
+            try:
+                with open_private(log_path) as log:
+                    # From here on serve.pid says "a server may live", whatever ends this command.
+                    SERVE_PID_FILE.write_text(STARTING, encoding="utf-8")
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        env=env,
+                        start_new_session=True,
+                        cwd=str(RUN_DIR),
+                    )
+                SERVE_PID_FILE.write_text(str(proc.pid), encoding="utf-8")
+                state = ActiveState(
+                    repo=repo, pid=proc.pid, port=actual_port, engine=self.engine,
+                    log_path=str(log_path), started_at=time.time(), args=list(args),
                 )
-            SERVE_PID_FILE.write_text(str(proc.pid), encoding="utf-8")
-            state = ActiveState(
-                repo=repo, pid=proc.pid, port=actual_port, engine=self.engine,
-                log_path=str(log_path), started_at=time.time(), args=list(args),
-            )
-            self._write_active(state)
-            return state
+                self._write_active(state)
+                return state
+            except BaseException as exc:  # Ctrl-C, SIGTERM, SIGHUP too
+                if proc is not None:
+                    self._end_new(proc)
+                elif isinstance(exc, Exception):  # Popen itself failed: nothing was started
+                    SERVE_PID_FILE.unlink(missing_ok=True)
+                raise
+
+    def _end_new(self, proc: subprocess.Popen) -> None:
+        """Stop the server start() has just spawned. Its files go only once it is proven gone."""
+        if self._end_group(proc.pid, 30.0):
+            proc.poll()  # reap it
+            self._write_active(None)
+            SERVE_PID_FILE.unlink(missing_ok=True)
+
+    def _end_group(self, pid: int, timeout: float) -> bool:
+        """SIGTERM, then SIGKILL, the server's process group. True once nothing of it runs."""
+        try:
+            group = os.getpgid(pid)
+        except ProcessLookupError:
+            group = pid  # the server is gone, its workers are not
+        for sig, wait in ((signal.SIGTERM, timeout), (signal.SIGKILL, KILL_WAIT_S)):
+            try:
+                os.killpg(group, sig)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                return False
+            deadline = time.time() + wait
+            while self._server_alive(pid):
+                if time.time() >= deadline:
+                    break
+                time.sleep(0.1)
+            else:
+                return True
+        return False
 
     def stop(self, timeout: float = 30.0) -> bool:
         with self._lock:
@@ -144,27 +257,15 @@ class SubprocessBackend:
             return self._stop_locked(state, timeout=timeout)
 
     def _stop_locked(self, state: ActiveState, timeout: float = 30.0) -> bool:
-        if not self._pid_alive(state.pid):
-            self._write_active(None)
-            if SERVE_PID_FILE.exists():
-                SERVE_PID_FILE.unlink()
-            return True
-        try:
-            os.killpg(os.getpgid(state.pid), signal.SIGTERM)
-        except ProcessLookupError:
-            self._write_active(None)
-            return True
-        deadline = time.time() + timeout
-        while time.time() < deadline and self._pid_alive(state.pid):
-            time.sleep(0.5)
-        if self._pid_alive(state.pid):
-            try:
-                os.killpg(os.getpgid(state.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        """False, with the state kept, when the server could not be ended."""
+        if self._server_alive(state.pid) and not self._end_group(state.pid, timeout):
+            return False
         self._write_active(None)
-        if SERVE_PID_FILE.exists():
-            SERVE_PID_FILE.unlink()
+        try:  # a serve.pid that names something else, or nothing, stays: it is not proven gone
+            if SERVE_PID_FILE.read_text("utf-8").strip() == str(state.pid):
+                SERVE_PID_FILE.unlink()
+        except (FileNotFoundError, ValueError):
+            pass
         return True
 
     # -------- status / health --------

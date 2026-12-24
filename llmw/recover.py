@@ -8,15 +8,12 @@ to refuse to start a new model.
 from __future__ import annotations
 
 import logging
-import os
-import signal
 import socket
 from typing import Any
 
 import requests
 
 from llmw.backends.base import SubprocessBackend
-from llmw.config import SERVE_PID_FILE
 
 log = logging.getLogger("llmw.recover")
 
@@ -51,14 +48,8 @@ def reconcile_on_startup(backend: SubprocessBackend) -> dict[str, Any]:
     if pid_alive and health_ok:
         return {"action": "kept", "repo": state.repo, "pid": state.pid, "port": state.port}
 
-    if pid_alive and not health_ok:
-        try:
-            os.killpg(os.getpgid(state.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
-
-    backend._write_active(None)
-    SERVE_PID_FILE.unlink(missing_ok=True)
+    if not backend._stop_locked(state, timeout=10.0):  # state goes only once the server is gone
+        return {"action": "kept", "repo": state.repo, "pid": state.pid, "port": state.port}
     return {
         "action": "cleared",
         "stale_repo": state.repo,

@@ -87,13 +87,19 @@ def _active_units(units: tuple[str, ...]) -> list[str]:
 
 def _gpu_compute_pids() -> list[dict[str, Any]]:
     """Return list of {pid, name, vram_mb, gpu_index} from nvidia-smi."""
-    return _query_gpu_pids() or []
+    return _read_gpu_pids()[0]
 
 
 def _query_gpu_pids() -> list[dict[str, Any]] | None:
     """The card programs from nvidia-smi; None when it cannot tell."""
+    procs, known = _read_gpu_pids()
+    return procs if known else None
+
+
+def _read_gpu_pids() -> tuple[list[dict[str, Any]], bool]:
+    """The programs that could be read, and whether that is all of them."""
     if not shutil.which("nvidia-smi"):
-        return None
+        return [], False
     r = subprocess.run(
         ["nvidia-smi",
          "--query-compute-apps=pid,process_name,used_memory,gpu_uuid",
@@ -101,20 +107,24 @@ def _query_gpu_pids() -> list[dict[str, Any]] | None:
         capture_output=True, text=True, timeout=10,
     )
     procs: list[dict[str, Any]] = []
+    known = r.returncode == 0
     for line in r.stdout.splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) < 3:
+        if not line.strip():
             continue
+        parts = [p.strip() for p in line.split(",")]
         try:
-            pid = int(parts[0])
+            pid = int(parts[0]) if len(parts) >= 3 else 0
         except ValueError:
+            pid = 0
+        if pid <= 0:  # a line that cannot be read may be a program on a card
+            known = False
             continue
         try:
             vram_mb = float(parts[2])
         except ValueError:
             vram_mb = 0.0
         procs.append({"pid": pid, "name": parts[1], "vram_mb": vram_mb})
-    return procs if r.returncode == 0 else None
+    return procs, known
 
 
 def _exclude_self_pids() -> set[int]:
@@ -177,29 +187,36 @@ RESTORE_WAIT_S = 15.0  # a server that was just stopped needs a moment to let go
 
 
 def _card_holders() -> tuple[list[str], list[str]]:
-    """What holds an NVIDIA card and the commands that free it; both empty when free."""
+    """Why the desktop may not start, and the commands that change that.
+
+    Both are empty only when it is proven that no program holds an NVIDIA card and no llmw
+    server lives; anything unknown is listed."""
     from llmw.backends.base import SubprocessBackend
     deadline = time.time() + RESTORE_WAIT_S
     while True:
-        state = SubprocessBackend._read_active()  # creates no folder
-        server = state if state and state.pid and SubprocessBackend._pid_alive(state.pid) else None
+        servers, unknown = SubprocessBackend.server_state()
         try:
             procs = _query_gpu_pids()
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             procs = None
-        if server or procs == [] or time.time() >= deadline:
+        if servers or unknown or procs == [] or time.time() >= deadline:
             break
         time.sleep(0.5)
+    state = SubprocessBackend._read_active()  # creates no folder
+    recorded = state.pid if state else None
     holders: list[str] = []
     commands: list[str] = []
-    if server:  # a loading server may not be listed by nvidia-smi yet
-        holders.append(f"llmw server pid={server.pid} repo={server.repo}")
-        commands.append("llmw stop")
+    for pid, name in servers.items():  # a loading server may not be listed by nvidia-smi yet
+        holders.append(f"llmw server pid={pid} {name}")
+        commands.append("llmw stop" if pid == recorded else f"kill {pid}")
+    for path, why in unknown:
+        holders.append(f"unknown: {path} {why}")
+        commands.append(f"rm {path}  # only once no llmw model server runs")
     others: list[int] = []
     for p in procs or []:
         holders.append(f"pid={p['pid']} name={p['name']} vram={p['vram_mb']:.0f}MB")
         try:
-            ours = server is not None and os.getpgid(p["pid"]) == server.pid
+            ours = os.getpgid(p["pid"]) in servers
         except OSError:
             ours = False
         if not ours:
@@ -207,7 +224,8 @@ def _card_holders() -> tuple[list[str], list[str]]:
     if others:
         commands.append("kill " + " ".join(map(str, others)))
     if procs is None:
-        holders.append("unknown: nvidia-smi did not answer, so the cards count as held")
+        holders.append("unknown: nvidia-smi did not answer or gave a line that cannot be read, "
+                       "so the cards count as held")
         commands.append("nvidia-smi")
     return holders, commands + ["llmw stop --restore"] if holders else []
 
@@ -299,10 +317,11 @@ def restore(verbose: bool = True) -> dict[str, Any]:
     if holders:
         if verbose:
             for line in ["the desktop is NOT started: a desktop that starts while a program holds",
-                         "an NVIDIA card can reset the machine.", "holding the cards:",
+                         "an NVIDIA card can reset the machine.", "holding the cards, or unknown:",
                          *(f"  {h}" for h in holders), "to go on, run:", *(f"  {c}" for c in commands)]:
                 _say(f"[restore] {line}", err=True)
-        return {"restored": False, "reason": "an NVIDIA card is in use", "holding": holders, "next": commands}
+        return {"restored": False, "reason": "the cards are not known to be free",
+                "holding": holders, "next": commands}
     started: list[str] = []
     failed: list[dict[str, str]] = []
     for u in data.get("stopped_units", []):

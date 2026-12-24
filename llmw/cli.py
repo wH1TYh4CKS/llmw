@@ -22,6 +22,7 @@ from huggingface_hub.utils import HfHubHTTPError
 
 from llmw import autoconfig, catalog, chat, downloader, hardware, hub_search, preempt, service, tokens
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
+from llmw.backends.base import ServerStateUnknown
 from llmw.client import AdminClient
 from llmw.config import (
     ADMIN_PORT, ADVERTISED_HOST, BIND_HOST, LOG_DIR, PID_FILE, RUN_DIR,
@@ -685,7 +686,8 @@ def cmd_stop(args: argparse.Namespace) -> int:
             print("nothing running")
         else:
             stopped = backend.stop()
-            print("stopped" if stopped else "nothing running")
+            left = "nothing running" if backend._read_active() is None else "the server did not end"
+            print("stopped" if stopped else left)
     if getattr(args, "restore", False):
         result = preempt.restore(verbose=True)
         _print_json(result)
@@ -1163,7 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except hardware.NoCard as exc:
+    except (hardware.NoCard, ServerStateUnknown) as exc:
         print(exc, file=sys.stderr)
         return 1
     except requests.HTTPError as exc:
