@@ -187,6 +187,25 @@ Behaviour worth knowing:
 - Physical GPU labels ("ROG PCIe1") come from `config.GPU_LABELS`; on another rig
   set `LLMW_GPU_LABELS="0=cardA,1=cardB"`.
 
+## `use --preempt` and `stop --restore`
+
+`llmw use --preempt <repo>` stops the display manager, ends other programs on the NVIDIA cards,
+then starts the model. If that fails, or is ended by Ctrl-C, SIGTERM or SIGHUP, the desktop is
+started again, under the same rule as `llmw stop --restore`.
+
+The desktop is started only when it is proven that no program holds an NVIDIA card and no llmw
+server runs. It stays off, with the reason and the commands to run printed, when:
+
+- a program or an llmw server holds or may soon hold a card;
+- `nvidia-smi` is missing, fails, does not answer or prints a line that cannot be read;
+- `data/run/active.json` or `data/run/serve.pid` is damaged, or a server start did not finish.
+  In that case `llmw use` starts no server either. Make sure no model server runs, then remove
+  the file.
+
+`llmw stop --restore` then exits with code 1 and keeps the saved state, so it can be run again.
+It does the same when `data/preempt-state.json` is damaged: start the desktop with `systemctl`,
+then remove that file. Do not run `llmw stop --restore` while a `use --preempt` is still running.
+
 ## Why two ports (8000 + 8001)?
 
 - `:8000` is **vLLM's own OpenAI server**. We don't proxy it — your LAN clients talk to it directly, bearer-authenticated with the same `sk-llmw-*` token.
