@@ -152,7 +152,7 @@ def is_downloaded(repo: str) -> bool:
     if index.is_file():
         try:
             shards = set(json.loads(index.read_text("utf-8"))["weight_map"].values())
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return False
         return bool(shards) and all(
             isinstance(name, str) and Path(name).name == name and (path / name).is_file() for name in shards)
