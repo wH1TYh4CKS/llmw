@@ -55,7 +55,7 @@ def at_pid_write(monkeypatch, event):
     real = type(base.SERVE_PID_FILE).write_text
 
     def write_text(self, data, *a, **kw):
-        if self == base.SERVE_PID_FILE and data != "starting":
+        if self == base.SERVE_PID_FILE and not data.startswith("starting"):
             inject(monkeypatch, event)
         return real(self, data, *a, **kw)
 

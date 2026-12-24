@@ -131,17 +131,15 @@ def _exclude_self_pids() -> set[int]:
     """PIDs we must never kill: this process + admin daemon + active vLLM."""
     keep: set[int] = {os.getpid(), os.getppid()}
     try:
-        from llmw.config import PID_FILE, SERVE_PID_FILE
-        for f in (PID_FILE, SERVE_PID_FILE):
-            if f.is_file():
-                try:
-                    keep.add(int(f.read_text().strip()))
-                except (OSError, ValueError):
-                    pass
-    except ImportError:
+        from llmw.config import PID_FILE
+        keep.add(int(PID_FILE.read_text().strip()))
+    except (ImportError, OSError, ValueError):
         pass
     try:
         from llmw.backends.base import SubprocessBackend
+        pid, gone, _ = SubprocessBackend._serve_record()
+        if pid and not gone:
+            keep.add(pid)
         state = SubprocessBackend._read_active()  # creates no folder
         if state and state.pid:
             keep.add(int(state.pid))

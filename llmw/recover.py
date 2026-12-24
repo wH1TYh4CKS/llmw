@@ -41,7 +41,7 @@ def reconcile_on_startup(backend: SubprocessBackend) -> dict[str, Any]:
     if state is None:
         return {"action": "none", "reason": "no active.json"}
 
-    pid_alive = SubprocessBackend._pid_alive(state.pid)
+    pid_alive = SubprocessBackend._pid_alive(state.pid) and SubprocessBackend._recorded_alive(state.pid)
     port_listening = _port_open(state.port) if pid_alive else False
     health_ok = _vllm_health(state.port) if port_listening else False
 

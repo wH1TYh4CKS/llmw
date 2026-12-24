@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -27,6 +29,61 @@ from llmw.tokens import mask_args, open_private
 
 STARTING = "starting"  # in serve.pid from before a server is spawned until its number is known
 KILL_WAIT_S = 5.0  # how long a killed server may take to be gone
+_BOOT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def _boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _start_time(pid: int) -> str:
+    """When the process with this number started, in ticks since boot; "" when there is none."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return f.read().rsplit(b")", 1)[1].split()[19].decode()
+    except (OSError, IndexError):
+        return ""
+
+
+def _other_boot(boot: str, now: str) -> bool:
+    return bool(now) and bool(_BOOT_ID.fullmatch(boot)) and boot != now
+
+
+def _mark() -> str:
+    boot = _boot_id()
+    return f"{STARTING} {boot}" if boot else STARTING
+
+
+def _record(pid: int) -> str:
+    boot, start = _boot_id(), _start_time(pid)
+    return f"{pid} {boot} {start}" if boot and start else str(pid)
+
+
+def _parse_record(text: str) -> tuple[int, bool, bool]:
+    """serve.pid as (number or 0, that server is proven gone, written in an earlier boot).
+
+    It holds "pid boot start", the older bare "pid", or the mark "starting boot"."""
+    parts, now = text.split(), _boot_id()
+    if parts[:1] == [STARTING]:
+        earlier = len(parts) == 2 and _other_boot(parts[1], now)
+        return 0, earlier, earlier
+    if len(parts) not in (1, 3) or not (parts[0].isascii() and parts[0].isdigit()):
+        return 0, False, False
+    pid = int(parts[0])
+    if pid <= 1:
+        return 0, False, False
+    if len(parts) == 1:
+        return pid, False, False
+    boot, start = parts[1], parts[2]
+    if _other_boot(boot, now):
+        return pid, True, True
+    if not (_BOOT_ID.fullmatch(boot) and start.isdigit()):
+        return 0, False, False
+    current = _start_time(pid)  # another process may have the number now
+    return pid, bool(current) and current != start, False
 
 
 class ServerStateUnknown(RuntimeError):
@@ -103,6 +160,8 @@ class SubprocessBackend:
         No server lives only when both are empty."""
         live: dict[int, str] = {}
         unknown: list[tuple[Path, str]] = []
+        if cls._serve_record()[2]:  # both files are from before the last boot
+            return live, unknown
         for path in (ACTIVE_FILE, SERVE_PID_FILE):
             try:
                 text = path.read_text("utf-8")
@@ -115,14 +174,31 @@ class SubprocessBackend:
                 state = cls._parse_active(text)
                 pid, name = (state.pid, f"repo={state.repo}") if state else (0, "")
             else:
-                number = text.strip()
-                pid, name = (int(number) if number.isascii() and number.isdigit() else 0), "repo=unknown"
+                pid, gone, _ = _parse_record(text)
+                name = "repo=unknown"
+                if gone:
+                    continue
             if pid <= 1:
                 why = "names no server: damaged, or a server start did not finish"
                 unknown.append((path, why))
-            elif cls._server_alive(pid):
+            elif cls._recorded_alive(pid):
                 live.setdefault(pid, name)
         return live, unknown
+
+    @classmethod
+    def _serve_record(cls) -> tuple[int, bool, bool]:
+        try:
+            return _parse_record(SERVE_PID_FILE.read_text("utf-8"))
+        except (OSError, ValueError):
+            return 0, False, False
+
+    @classmethod
+    def _recorded_alive(cls, pid: int) -> bool:
+        """_server_alive for a number read from a file: not the same server after a boot or a reuse."""
+        number, gone, earlier = cls._serve_record()
+        if earlier or (gone and number == pid):
+            return False
+        return cls._server_alive(pid)
 
     @classmethod
     def _server_alive(cls, pid: int) -> bool:
@@ -183,7 +259,7 @@ class SubprocessBackend:
                 raise ServerStateUnknown(
                     "no server started: " + "; ".join(problems) + ". Make sure no llmw model server runs "
                     f"(end it), then remove {ACTIVE_FILE.name} and {SERVE_PID_FILE.name} in {SERVE_PID_FILE.parent}")
-            if existing and self._server_alive(existing.pid):
+            if existing and self._recorded_alive(existing.pid):
                 if not replace:
                     raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")
                 if not self._stop_locked(existing):
@@ -197,7 +273,7 @@ class SubprocessBackend:
             try:
                 with open_private(log_path) as log:
                     # From here on serve.pid says "a server may live", whatever ends this command.
-                    SERVE_PID_FILE.write_text(STARTING, encoding="utf-8")
+                    SERVE_PID_FILE.write_text(_mark(), encoding="utf-8")
                     proc = subprocess.Popen(
                         cmd,
                         stdout=log,
@@ -206,7 +282,7 @@ class SubprocessBackend:
                         start_new_session=True,
                         cwd=str(RUN_DIR),
                     )
-                SERVE_PID_FILE.write_text(str(proc.pid), encoding="utf-8")
+                SERVE_PID_FILE.write_text(_record(proc.pid), encoding="utf-8")
                 state = ActiveState(
                     repo=repo, pid=proc.pid, port=actual_port, engine=self.engine,
                     log_path=str(log_path), started_at=time.time(), args=list(args),
@@ -258,11 +334,11 @@ class SubprocessBackend:
 
     def _stop_locked(self, state: ActiveState, timeout: float = 30.0) -> bool:
         """False, with the state kept, when the server could not be ended."""
-        if self._server_alive(state.pid) and not self._end_group(state.pid, timeout):
+        if self._recorded_alive(state.pid) and not self._end_group(state.pid, timeout):
             return False
         self._write_active(None)
         try:  # a serve.pid that names something else, or nothing, stays: it is not proven gone
-            if SERVE_PID_FILE.read_text("utf-8").strip() == str(state.pid):
+            if _parse_record(SERVE_PID_FILE.read_text("utf-8"))[0] == state.pid:
                 SERVE_PID_FILE.unlink()
         except (FileNotFoundError, ValueError):
             pass
@@ -273,7 +349,7 @@ class SubprocessBackend:
         state = self._read_active()
         if state is None:
             return {"running": False, "engine": self.engine}
-        alive = self._pid_alive(state.pid)
+        alive = self._pid_alive(state.pid) and self._recorded_alive(state.pid)
         health = None
         if alive:
             try:
