@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from llmw import autoconfig, catalog, downloader, hardware, hub_search, recover
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
 from llmw.config import ADMIN_PORT, BIND_HOST, SERVE_PORT
-from llmw.tokens import get_api_token
+from llmw.tokens import get_api_token, token_matches
 
 log = logging.getLogger("llmw.daemon")
 
@@ -47,8 +47,7 @@ def _resolve_backend():
 
 
 def _auth(creds: HTTPAuthorizationCredentials = Depends(_security)) -> None:
-    expected = get_api_token()
-    if creds.scheme.lower() != "bearer" or creds.credentials != expected:
+    if creds.scheme.lower() != "bearer" or not token_matches(creds.credentials):
         raise HTTPException(status_code=401, detail="invalid bearer token")
 
 
