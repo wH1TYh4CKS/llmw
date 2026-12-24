@@ -218,9 +218,9 @@ def build_app() -> FastAPI:
     @app.get("/plan", dependencies=[Depends(_auth)])
     async def plan(repo: str, overrides: str = "") -> dict[str, Any]:
         ov = _parse_overrides(overrides)
-        entry = await asyncio.to_thread(catalog.refresh_entry, repo)
+        entry = await asyncio.to_thread(catalog.refresh_entry, repo, False)  # a plan writes nothing
         if entry is None:
-            entry = await asyncio.to_thread(catalog.get, repo)
+            entry = await asyncio.to_thread(catalog.get, repo, True)
         if entry is None:
             raise HTTPException(404, f"unknown repo {repo}; pull it first")
         hw_profile = await asyncio.to_thread(hardware.require)

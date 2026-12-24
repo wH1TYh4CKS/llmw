@@ -70,7 +70,8 @@ class SubprocessBackend:
             Path(tmp).unlink(missing_ok=True)
             raise
 
-    def _read_active(self) -> ActiveState | None:
+    @staticmethod
+    def _read_active() -> ActiveState | None:
         if not ACTIVE_FILE.is_file():
             return None
         try:

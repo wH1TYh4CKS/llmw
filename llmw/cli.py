@@ -552,7 +552,7 @@ def cmd_use(args: argparse.Namespace) -> int:
         _print_json(result)
         return 0 if result.get("healthy") is not False else 1
     hardware.require(need_card=True)  # before any download or preempt
-    entry = catalog.get(args.repo)
+    entry = catalog.get(args.repo, keep_bad=args.dry_run)
     locally_ready = entry is not None and _locally_ready(entry)
     if entry is None or (not locally_ready and not catalog.is_downloaded(args.repo)):
         if _unpullable(args.repo):
@@ -563,19 +563,46 @@ def cmd_use(args: argparse.Namespace) -> int:
                   f"run `llmw pull {args.repo}` first", file=sys.stderr)
             return 1
         entry = downloader.ensure_downloaded(args.repo, "main", progress=lambda m: print(m))
-    entry = catalog.refresh_entry(args.repo) or entry
-    if args.preempt:
-        rec = preempt.preempt(verbose=True)
-        if rec.note:
-            print(f"# preempt warning: {rec.note}")
+    entry = catalog.refresh_entry(args.repo, save=not args.dry_run) or entry
+    if args.preempt and args.dry_run:
+        print("[preempt] dry run, nothing is stopped or ended; the plan uses the VRAM free now:", file=sys.stderr)
+        for line in preempt.preview():
+            print(f"[preempt] {line}", file=sys.stderr)
+    desktop = _Desktop(due=args.preempt and not args.dry_run)
     try:
-        hw = hardware.require(need_card=True)  # again: free VRAM after preempt
-    except hardware.NoCard:
-        if args.preempt:
-            preempt.restore(verbose=True)  # desktop back before the error is shown
+        if desktop.due:
+            rec = preempt.preempt(verbose=True)
+            if rec.note:
+                print(f"# preempt warning: {rec.note}")
+        return _plan_and_start(args, entry, overrides, desktop)
+    except BaseException:  # Ctrl-C too
+        desktop.back()  # before the error is shown
         raise
+
+
+class _Desktop:
+    """What a failed `use --preempt` still owes: the desktop, given back once."""
+
+    def __init__(self, due: bool) -> None:
+        self.due = due
+        self.server: Any = None  # the server this command started
+
+    def back(self) -> None:
+        if not self.due:
+            return
+        self.due = False
+        try:
+            if self.server:
+                self.server.stop()  # a desktop must not start while our server holds the cards
+        finally:
+            preempt.restore(verbose=True)
+
+
+def _plan_and_start(args: argparse.Namespace, entry: Any, overrides: dict[str, Any], desktop: _Desktop) -> int:
+    hw = hardware.require(need_card=True)  # again: free VRAM after preempt
     engine = select_engine(entry, args.engine)
-    overrides.setdefault("api_key", tokens.get_api_token())
+    # a dry run shows the key masked, so it must not create one
+    overrides.setdefault("api_key", tokens.MASK if args.dry_run else tokens.get_api_token())
     if engine == "llama-cpp":
         from llmw.catalog import resolve_gguf
         gguf_path = resolve_gguf(entry.local_path or args.repo, overrides.get("quant"))
@@ -598,10 +625,13 @@ def cmd_use(args: argparse.Namespace) -> int:
             print(f"  ! {w}")
     backend = backend_for_engine(engine, runtime=overrides.get("runtime") or (entry.runtime or "python"))
     state = backend.start(entry.repo, launch.args, port=SERVE_PORT, env_extra=launch.env, binary=launch.binary)
+    desktop.server = backend
     catalog.touch_last_used(entry.repo, launch.args)
     print(f"started {engine} pid={state.pid} port={state.port} engine={state.engine} log={state.log_path}")
     if not args.no_wait:
         ok = backend.wait_healthy(state.port, args.timeout)
+        if not ok:
+            desktop.back()
         print("healthy" if ok else "DID NOT become healthy in time — check logs")
         return 0 if ok else 1
     return 0

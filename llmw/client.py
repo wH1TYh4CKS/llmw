@@ -13,8 +13,13 @@ from llmw.tokens import get_api_token
 class AdminClient:
     def __init__(self, base_url: str | None = None, token: str | None = None, timeout: float = 60.0):
         self.base_url = (base_url or f"http://127.0.0.1:{ADMIN_PORT}").rstrip("/")
-        self.token = token or get_api_token()
+        self._token = token
         self.timeout = timeout
+
+    @property
+    def token(self) -> str:  # read on first use: asking whether the daemon is up creates no key
+        self._token = self._token or get_api_token()
+        return self._token
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"}

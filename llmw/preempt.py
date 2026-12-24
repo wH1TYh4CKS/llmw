@@ -126,7 +126,7 @@ def _exclude_self_pids() -> set[int]:
         pass
     try:
         from llmw.backends.base import SubprocessBackend
-        state = SubprocessBackend()._read_active()
+        state = SubprocessBackend._read_active()  # creates no folder
         if state and state.pid:
             keep.add(int(state.pid))
     except Exception:
@@ -167,6 +167,22 @@ def _wait_gpus_clear(exclude: set[int], timeout_s: float = 15.0) -> bool:
     return False
 
 
+def preview() -> list[str]:
+    """What preempt() would stop and end. Reads only."""
+    keep = _exclude_self_pids()
+    lines = [f"would stop {u}" for u in _active_units(DM_CANDIDATES)]
+    lines += [f"would end pid={p['pid']} name={p['name']} vram={p['vram_mb']:.0f}MB"
+              for p in _gpu_compute_pids() if p["pid"] not in keep]
+    return lines or ["would stop and end nothing"]
+
+
+def _save_state(record: PreemptRecord) -> None:
+    PREEMPT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PREEMPT_STATE_PATH.write_text(
+        json.dumps(record.to_dict(), indent=2), encoding="utf-8",
+    )
+
+
 def preempt(verbose: bool = True) -> PreemptRecord:
     """Stop display-manager + kill non-llmw GPU procs. Returns record for restore.
 
@@ -177,12 +193,14 @@ def preempt(verbose: bool = True) -> PreemptRecord:
 
     units = _active_units(DM_CANDIDATES)
     for u in units:
+        record.stopped_units.append(u)
+        _save_state(record)  # before the stop, so an interrupted preempt can be undone
         rc, msg = _systemctl_with_sudo("stop", u)
         if rc == 0:
-            record.stopped_units.append(u)
             if verbose:
                 print(f"[preempt] stopped {u}")
         else:
+            record.stopped_units.remove(u)
             if verbose:
                 print(f"[preempt] WARN failed to stop {u}: {msg}")
 
@@ -200,10 +218,7 @@ def preempt(verbose: bool = True) -> PreemptRecord:
         if verbose:
             print(f"[preempt] WARN {record.note}")
 
-    PREEMPT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PREEMPT_STATE_PATH.write_text(
-        json.dumps(record.to_dict(), indent=2), encoding="utf-8",
-    )
+    _save_state(record)
     return record
 
 

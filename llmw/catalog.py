@@ -57,12 +57,14 @@ class ModelEntry:
         return cls(**{k: v for k, v in data.items() if k in known})
 
 
-def _load_raw() -> dict[str, dict[str, Any]]:
+def _load_raw(keep_bad: bool = False) -> dict[str, dict[str, Any]]:
     if not CATALOG_PATH.is_file():
         return {}
     try:
         return json.loads(CATALOG_PATH.read_text("utf-8"))
     except json.JSONDecodeError:
+        if keep_bad:  # a dry run moves nothing
+            return {}
         backup = CATALOG_PATH.with_suffix(".json.bak")
         CATALOG_PATH.rename(backup)
         return {}
@@ -90,9 +92,9 @@ def list_entries() -> list[ModelEntry]:
     return [ModelEntry.from_dict(v) for v in raw.values()]
 
 
-def get(repo: str) -> ModelEntry | None:
+def get(repo: str, keep_bad: bool = False) -> ModelEntry | None:
     with _LOCK:
-        raw = _load_raw()
+        raw = _load_raw(keep_bad)
     data = raw.get(repo)
     return ModelEntry.from_dict(data) if data else None
 
@@ -279,13 +281,13 @@ def _extract_moe(cfg: dict[str, Any]) -> tuple[bool, int | None, int | None]:
     )
 
 
-def refresh_entry(repo: str) -> ModelEntry | None:
+def refresh_entry(repo: str, save: bool = True) -> ModelEntry | None:
     """Re-derive size_gb / context_length / quantization / dtype / MoE / tool
     parser from the local snapshot. Used to fix stale catalog entries where
     HF metadata at pull time was missing (size 0, ctx None)."""
     import hashlib
 
-    entry = get(repo)
+    entry = get(repo, keep_bad=not save)
     if entry is None:
         return None
     try:
@@ -336,7 +338,8 @@ def refresh_entry(repo: str) -> ModelEntry | None:
     if not entry.size_gb:
         entry.size_gb = _disk_size_gb(path)
     entry.local_path = str(path)
-    upsert(entry)
+    if save:
+        upsert(entry)
     return entry
 
 
