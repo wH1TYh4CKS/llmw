@@ -176,6 +176,24 @@ def snapshot() -> dict[str, Any]:
         pynvml.nvmlShutdown()
 
 
+NO_CARD = "No NVIDIA card was found"
+
+
+class NoCard(RuntimeError):
+    """No usable NVIDIA card; the text is the one line the user sees."""
+
+
+def require(need_card: bool = False) -> HardwareProfile:
+    """detect() with a failure as NoCard; `need_card` refuses zero cards too."""
+    try:
+        hw = detect()
+    except Exception as exc:  # as broad as doctor's GPU check
+        raise NoCard(f"No NVIDIA card can be read: {exc}") from exc
+    if need_card and not hw.gpus:
+        raise NoCard(NO_CARD)
+    return hw
+
+
 def detect() -> HardwareProfile:
     if pynvml is None:
         raise RuntimeError("pynvml not installed; cannot enumerate GPUs")

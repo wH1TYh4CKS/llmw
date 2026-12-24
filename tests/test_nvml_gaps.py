@@ -9,7 +9,7 @@ import pytest
 from llmw import cli, hardware
 from llmw.tui.app import LlmwTui
 from llmw.tui.models import GpuSnapshot, Ok
-from llmw.tui.glue import serving_state
+from llmw.tui.glue import gpu_snapshot, serving_state
 from tests._stack import Stack
 from tests.test_dashboard_widgets import StubWorkers, settled
 
@@ -65,6 +65,6 @@ async def test_dashboard_shows_why_there_are_no_cards(wire):
         await settled(pilot, app)
         line = app.query_one("#gpu-error")
         assert "Driver Not Loaded" in str(line.content) and line.display
-        app.snapshot = GpuSnapshot(gpus=(), ts=2.0)
+        app.snapshot = gpu_snapshot(wire("gpu"))
         await pilot.pause()
         assert not line.display

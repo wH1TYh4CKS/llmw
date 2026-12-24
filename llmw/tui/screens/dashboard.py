@@ -188,8 +188,12 @@ class Dashboard(Vertical):
     def show_snapshot(self, snapshot: GpuSnapshot, statics: tuple[GpuStatic, ...],
                       serve_pid: int | None) -> None:
         reason = self.query_one("#gpu-error", Static)
-        reason.update(f"No NVIDIA card can be read: {snapshot.error}" if snapshot.error else "")
-        reason.display = bool(snapshot.error)
+        if snapshot.error:
+            text = f"No NVIDIA card can be read: {snapshot.error}"
+        else:
+            text = "" if snapshot.gpus else "No NVIDIA card was found"
+        reason.update(text)
+        reason.display = bool(text)
         self.query_one(GpuCards).show(snapshot, statics)
         self.query_one(ProcTable).show(proc_rows(snapshot, serve_pid))
 

@@ -26,7 +26,7 @@ from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pathlib import Path
 from huggingface_hub.utils import HfHubHTTPError
@@ -131,6 +131,10 @@ def _parse_overrides(raw: str) -> dict[str, Any]:
 def build_app() -> FastAPI:
     app = FastAPI(title="llmw admin", version="0.1.0", lifespan=_lifespan)
 
+    @app.exception_handler(hardware.NoCard)
+    async def no_card(request: Request, exc: hardware.NoCard) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"ok": True}
@@ -182,7 +186,14 @@ def build_app() -> FastAPI:
         fit: bool = False, no_enrich: bool = False,
         include_incompatible: bool = False,
     ) -> dict[str, Any]:
-        hw_dict = None if no_enrich else hardware.detect().to_dict()
+        hw_dict, hw_error = None, None
+        if not no_enrich:
+            try:
+                hw_dict = hardware.require().to_dict()
+            except hardware.NoCard as exc:
+                if fit:  # nothing to filter on
+                    raise
+                hw_error = str(exc)
         results, meta = hub_search.search(
             q, limit=limit, sort=sort, quant=quant, include_gguf=include_gguf,
             enrich=not no_enrich, fit_only=fit, hw=hw_dict,
@@ -196,6 +207,7 @@ def build_app() -> FastAPI:
             "hw_budget_gb": (total_vram * FIT_VRAM_FRACTION) if total_vram else None,
             "fit_fraction": FIT_VRAM_FRACTION if hw_dict else None,
             "compat_meta": meta,
+            "hw_error": hw_error,
         }
 
     @app.delete("/catalog/{repo:path}", dependencies=[Depends(_auth)])
@@ -211,7 +223,7 @@ def build_app() -> FastAPI:
             entry = await asyncio.to_thread(catalog.get, repo)
         if entry is None:
             raise HTTPException(404, f"unknown repo {repo}; pull it first")
-        hw_profile = await asyncio.to_thread(hardware.detect)
+        hw_profile = await asyncio.to_thread(hardware.require)
         ov.setdefault("api_key", get_api_token())
         engine = select_engine(entry, ov.get("engine"))
         if engine == "llama-cpp":
@@ -224,11 +236,12 @@ def build_app() -> FastAPI:
     @app.post("/serve", dependencies=[Depends(_auth)])
     async def serve(body: ServeBody) -> dict[str, Any]:
         _model_name(body.repo)
+        await asyncio.to_thread(hardware.require, True)  # before any download
         entry = catalog.get(body.repo)
         if entry is None or not catalog.is_downloaded(body.repo):
             entry = await asyncio.to_thread(_download, body.repo, body.revision)
         entry = await asyncio.to_thread(catalog.refresh_entry, body.repo) or entry
-        hw_profile = await asyncio.to_thread(hardware.detect)
+        hw_profile = await asyncio.to_thread(hardware.require, True)
         overrides = dict(body.overrides)
         overrides.setdefault("api_key", get_api_token())
         engine = select_engine(entry, overrides.get("engine"))

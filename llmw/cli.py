@@ -294,15 +294,10 @@ def _render_monitor(
 # ---------- hardware ----------
 def cmd_hw(args: argparse.Namespace) -> int:
     client = _client()
-    if client:
-        _print_json(client.hw())
-    else:
-        try:
-            hw = hardware.detect()
-        except Exception as exc:  # as broad as doctor's GPU check
-            print(f"No NVIDIA card can be read: {exc}", file=sys.stderr)
-            return 1
-        _print_json(hw.to_dict())
+    data = client.hw() if client else hardware.require().to_dict()
+    _print_json(data)
+    if data.get("gpus") == []:
+        print(hardware.NO_CARD, file=sys.stderr)
     return 0
 
 
@@ -391,6 +386,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_search(args: argparse.Namespace) -> int:
+    hw_error = None
     client = _client()
     if client:
         payload = client.search(
@@ -401,14 +397,24 @@ def cmd_search(args: argparse.Namespace) -> int:
         )
         results = payload.get("results", [])
         meta = payload.get("compat_meta") or {}
+        hw_error = payload.get("hw_error")
     else:
-        hw = hardware.detect().to_dict() if not args.no_enrich else None
+        hw = None
+        if not args.no_enrich:
+            try:
+                hw = hardware.require().to_dict()
+            except hardware.NoCard as exc:
+                if args.fit:  # nothing to filter on
+                    raise
+                hw_error = str(exc)
         results, meta = hub_search.search(
             args.query, limit=args.limit, sort=args.sort,
             quant=args.quant, include_gguf=args.include_gguf,
             enrich=not args.no_enrich, fit_only=args.fit, hw=hw,
             include_incompatible=args.include_incompatible,
         )
+    if hw_error:
+        print(hw_error, file=sys.stderr)
     if args.json:
         _print_json({"results": results, "compat_meta": meta})
         return 0
@@ -422,14 +428,15 @@ def cmd_search(args: argparse.Namespace) -> int:
     if not results:
         print("(no matches — try a broader query, drop `--fit`, or `--include-incompatible`)")
         return 0
-    print(f"{'repo':<58} {'dl':>9} {'size':>8} {'quant':<10} {'moe':<4} {'fit':<4} {'gated':<5}")
+    print(f"{'repo':<58} {'dl':>9} {'size':>8} {'quant':<10} {'moe':<4} {'' if hw_error else 'fit  '}{'gated':<5}")
     for m in results:
         size = f"{m['size_gb']:.1f}GB" if m.get("size_gb") else "?"
         fits = "yes" if m.get("fits") is True else "no" if m.get("fits") is False else "?"
         moe = "yes" if m.get("moe") else "no"
+        fit_cell = "" if hw_error else f"{fits:<4} "
         print(
             f"{m['repo']:<58} {m['downloads']:>9} {size:>8} "
-            f"{m['quant']:<10} {moe:<4} {fits:<4} {'yes' if m['gated'] else 'no':<5}"
+            f"{m['quant']:<10} {moe:<4} {fit_cell}{'yes' if m['gated'] else 'no':<5}"
         )
     return 0
 
@@ -473,7 +480,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if entry is None:
         print(f"unknown repo: {args.repo} — pull it first with `llmw pull`")
         return 1
-    hw = hardware.detect()
+    hw = hardware.require()
     engine = select_engine(entry, args.engine)
     overrides.setdefault("api_key", tokens.get_api_token())
     if engine == "llama-cpp":
@@ -491,7 +498,7 @@ def cmd_ask_claude(args: argparse.Namespace) -> int:
     if entry is None:
         print(f"unknown repo: {args.repo}")
         return 1
-    hw = hardware.detect()
+    hw = hardware.require()
     print(autoconfig.ask_claude_prompt(hw, entry))
     return 0
 
@@ -533,12 +540,15 @@ def cmd_use(args: argparse.Namespace) -> int:
         overrides["quant"] = args.quant
     client = _client()
     if client and args.dry_run:
+        if client.hw().get("gpus") == []:  # /plan answers for zero cards too
+            raise hardware.NoCard(hardware.NO_CARD)
         _print_json(client.plan(args.repo, overrides=overrides))
         return 0
     if client:
         result = client.serve(args.repo, overrides=overrides, wait=not args.no_wait, timeout_s=args.timeout)
         _print_json(result)
         return 0 if result.get("healthy") is not False else 1
+    hardware.require(need_card=True)  # before any download or preempt
     entry = catalog.get(args.repo)
     locally_ready = entry is not None and _locally_ready(entry)
     if entry is None or (not locally_ready and not catalog.is_downloaded(args.repo)):
@@ -550,7 +560,7 @@ def cmd_use(args: argparse.Namespace) -> int:
         rec = preempt.preempt(verbose=True)
         if rec.note:
             print(f"# preempt warning: {rec.note}")
-    hw = hardware.detect()
+    hw = hardware.require(need_card=True)  # again: free VRAM after preempt
     engine = select_engine(entry, args.engine)
     overrides.setdefault("api_key", tokens.get_api_token())
     if engine == "llama-cpp":
@@ -1082,6 +1092,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except hardware.NoCard as exc:
+        print(exc, file=sys.stderr)
+        return 1
     except requests.HTTPError as exc:
         print(_http_text(exc), file=sys.stderr)
         return 1
