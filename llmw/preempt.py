@@ -206,28 +206,16 @@ def _card_holders() -> tuple[list[str], list[str]]:
     commands: list[str] = []
     for pid, name in servers.items():  # a loading server may not be listed by nvidia-smi yet
         holders.append(f"llmw server pid={pid} {name}")
-        commands.append("llmw stop" if pid == recorded else f"kill {pid}")
+        ours = SubprocessBackend._proven(pid)
+        command = f"kill {pid}" if ours and pid != recorded else "llmw stop"  # which says what it can
+        if command not in commands:
+            commands.append(command)
     for path, why in unknown:
         holders.append(f"unknown: {path} {why}")
         if "llmw stop" not in commands:
             commands.append("llmw stop")  # clears the file, or says why it cannot
-    others: list[int] = []
-    never = {os.getpid()}  # with init: not in a kill line, though listed as holders
-    try:
-        from llmw.config import PID_FILE
-        never.add(int(PID_FILE.read_text().strip()))  # the llmw daemon
-    except (OSError, ValueError):
-        pass
-    for p in procs or []:
+    for p in procs or []:  # not proven to be llmw servers, so no kill line names them
         holders.append(f"pid={p['pid']} name={p['name']} vram={p['vram_mb']:.0f}MB")
-        try:
-            ours = os.getpgid(p["pid"]) in servers
-        except OSError:
-            ours = False
-        if not ours and p["pid"] > 1 and p["pid"] not in never:
-            others.append(p["pid"])
-    if others:
-        commands.append("kill " + " ".join(map(str, others)))
     if procs is None:
         holders.append("unknown: nvidia-smi did not answer or gave a line that cannot be read, "
                        "so the cards count as held")

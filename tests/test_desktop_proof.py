@@ -275,4 +275,4 @@ def test_the_kill_line_leaves_out_init_and_llmw(monkeypatch, capsys, stack, syst
     preempt.PREEMPT_STATE_PATH.write_text('{"stopped_units": ["display-manager.service"]}')
     assert cli.main(["stop", "--restore"]) == 1
     err = capsys.readouterr().err
-    assert "  kill 999999999\n" in err and "pid=1 " in err and system.asked == []
+    assert "pid=999999999 " in err and "kill" not in err and "pid=1 " in err and system.asked == []

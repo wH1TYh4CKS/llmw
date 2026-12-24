@@ -97,7 +97,8 @@ def test_restore_starts_nothing_while_the_cards_are_not_known_free(capsys, stack
     assert cli.main(["stop", "--restore"]) == 1
     err = capsys.readouterr().err
     assert system.asked == [] and preempt.PREEMPT_STATE_PATH.is_file()
-    assert ("kill 999999999" if cards else "nvidia-smi did not answer") in err and "llmw stop --restore" in err
+    assert ("pid=999999999" if cards else "nvidia-smi did not answer") in err and "llmw stop --restore" in err
+    assert "kill" not in err
 
 
 def test_restore_starts_the_desktop_once_the_cards_are_free(capsys, stack, system):

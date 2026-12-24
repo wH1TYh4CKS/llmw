@@ -309,6 +309,28 @@ class SubprocessBackend:
         return not cls._leftover(pid) and cls._server_alive(pid)
 
     @classmethod
+    def _proven(cls, pid: int) -> bool:
+        """It is a server llmw started: serve.pid has its number with the boot and start time it
+        has now, or it runs detached from any terminal in data/run. Only such a one is ended or
+        named in a kill command."""
+        from llmw.config import PID_FILE
+        try:
+            record = SERVE_PID_FILE.read_text("utf-8").split()
+        except (OSError, ValueError):
+            record = []
+        start = _start_time(pid)
+        if start and record == [str(pid), _boot_id(), start]:
+            return True
+        never = {os.getpid(), os.getppid()}
+        try:
+            never.add(int(PID_FILE.read_text().strip()))
+        except (OSError, ValueError):
+            pass
+        run_dir = os.path.realpath(RUN_DIR)
+        return any(n not in never and not tty and group == session and _mine(n) and _cwd(n) == run_dir
+                   and "llmw.daemon" not in _argv(n) for n, group, session, tty in _members(pid))
+
+    @classmethod
     def clear_dead_state(cls) -> str | None:
         """Remove active.json and serve.pid once it is proven that no llmw server lives.
 
@@ -324,20 +346,27 @@ class SubprocessBackend:
             return "not cleared: an llmw server start is running; once it has ended, run: llmw stop"
         with lock:
             live, unknown = cls.server_state()
+            files = " ".join(shlex.quote(str(p)) for p in paths)
             if live:  # each leads its own process group
                 names = ", ".join(f"pid={pid} {name}" for pid, name in live.items())
-                kill = "kill -9 -- " + " ".join(f"-{pid}" for pid in live)
+                ours = [pid for pid in live if cls._proven(pid)]
+                if len(ours) < len(live):
+                    other = " ".join(str(pid) for pid in live if pid not in ours)
+                    return (f"not cleared ({names}): pid {other} is not proven to be an llmw server, so it "
+                            f"was not ended; check with: ps -fp {other.replace(' ', ',')}; if it is no "
+                            f"model server, run: rm -r {files}")
+                kill = "kill -9 -- " + " ".join(f"-{pid}" for pid in ours)
                 return f"not cleared, an llmw server still runs ({names}); run: {kill}; llmw stop"
             if unknown:
                 found = cls._run_dir_processes()
                 if found is None:
-                    files = " ".join(shlex.quote(str(p)) for p in paths)
                     return ("not cleared: the processes cannot be listed; once no llmw model server runs, "
                             f"run: rm -r {files}")
                 if found:
                     names = ", ".join(f"pid={pid} {name}" for pid, name in found.items())
-                    kill = "kill " + " ".join(map(str, found))
-                    return f"not cleared, a model server may run ({names}); run: {kill}; llmw stop"
+                    ours = [str(pid) for pid in found if cls._proven(pid)]
+                    do = f"run: kill {' '.join(ours)}; llmw stop" if ours else "end it, then run: llmw stop"
+                    return f"not cleared, a model server may run ({names}); {do}"
             for path in paths:
                 try:
                     path.unlink(missing_ok=True)
@@ -444,6 +473,10 @@ class SubprocessBackend:
             if existing and self._recorded_alive(existing.pid):
                 if not replace:
                     raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")
+                if not self._proven(existing.pid):
+                    raise ServerStateUnknown(
+                        f"no server started: pid {existing.pid} in {ACTIVE_FILE} runs and is not proven to "
+                        "be an llmw server, so it was not ended; run: llmw stop")
                 if not self._stop_locked(existing):
                     raise RuntimeError(f"the running server (pid {existing.pid}) did not end; no server started")
             actual_port = port or _extract_port(args) or SERVE_PORT
@@ -516,7 +549,8 @@ class SubprocessBackend:
 
     def _stop_locked(self, state: ActiveState, timeout: float = 30.0) -> bool:
         """False, with the state kept, when the server could not be ended."""
-        if self._recorded_alive(state.pid) and not self._end_group(state.pid, timeout):
+        if self._recorded_alive(state.pid) and not (
+                self._proven(state.pid) and self._end_group(state.pid, timeout)):
             return False
         try:  # a file that cannot be removed stays; clear_dead_state says so
             self._write_active(None)

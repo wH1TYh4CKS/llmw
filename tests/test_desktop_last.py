@@ -115,3 +115,45 @@ def test_two_files_that_name_different_numbers_are_unknown(capsys, stack, system
     preempt.restore(verbose=True)
     assert system.asked == [] and "names another server" in capsys.readouterr().err
     assert cli.main(["stop", "--restore"]) == 0 and system.asked == ["start"]
+
+
+@pytest.mark.parametrize("files", ["both", "active only", "bare only"])
+def test_stop_ends_and_names_no_program_that_is_not_proven(capsys, stack, system, sleeper, files):
+    owe_desktop(system)
+    pid = sleeper()  # nothing to do with llmw
+    if files != "active only":
+        (stack.run / "serve.pid").write_text(str(pid))
+    if files != "bare only":
+        stack.active_file.write_text(active(pid))
+    cli.main(["stop", "--restore"])
+    err = capsys.readouterr().err
+    assert alive(pid) and "kill " not in err and f"-{pid}" not in err
+
+
+@pytest.mark.parametrize("files", ["both", "bare only"])
+def test_an_old_bare_number_of_another_program_does_not_block(capsys, stack, system, sleeper, files):
+    system.cards = []
+    repo = stack.vllm_model()
+    pid = sleeper()
+    (stack.run / "serve.pid").write_text(str(pid))
+    if files == "both":
+        stack.active_file.write_text(active(pid))
+    assert cli.main(["use", repo, "--no-wait"]) == 0, capsys.readouterr().err
+    assert alive(pid) and len(stack.started) == 1
+
+
+def test_use_replaces_no_program_that_is_not_proven(capsys, stack, system, sleeper):
+    system.cards = []
+    repo = stack.vllm_model()
+    pid = sleeper()
+    stack.active_file.write_text(active(pid))
+    assert cli.main(["use", repo]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "not proven" in err and alive(pid) and stack.started == []
+
+
+def test_a_server_of_the_older_version_is_still_ended(stack, system, sleeper):
+    pid = sleeper(cwd=stack.run)
+    (stack.run / "serve.pid").write_text(str(pid))
+    stack.active_file.write_text(active(pid))
+    assert cli.main(["stop"]) == 0 and not base.SubprocessBackend._pid_alive(pid)
