@@ -4,6 +4,9 @@ Every call that would touch the system is replaced; other processes are sleeping
 """
 from __future__ import annotations
 
+import os
+import signal
+
 import pytest
 
 from llmw import cli, preempt
@@ -175,3 +178,23 @@ def test_use_preempt_touches_nothing_when_no_server_can_be_started(capsys, stack
     assert err.count("\n") == 1 and "no server started" in err
     assert system.asked == [] and system.desktop and system.cards and stack.started == []
     assert not preempt.PREEMPT_STATE_PATH.exists()
+
+
+@pytest.mark.parametrize("event", [OSError(28, "disk full"), KeyboardInterrupt(), signal.SIGTERM, signal.SIGHUP],
+                         ids=["error", "ctrl-c", "sigterm", "sighup"])
+def test_an_event_just_after_start_returns_still_gives_the_desktop_back(
+        monkeypatch, capsys, stack, system, signals, event):
+    repo = stack.vllm_model()
+    real = base.SubprocessBackend.start
+    pids = []
+
+    def start(*a, **kw):
+        pids.append(real(*a, **kw).pid)
+        if isinstance(event, int):
+            os.kill(os.getpid(), event)
+        raise event
+
+    monkeypatch.setattr(base.SubprocessBackend, "start", start)
+    with pytest.raises(BaseException):
+        cli.main(["use", repo, "--preempt", "--no-wait"])
+    assert not base.SubprocessBackend._pid_alive(pids[0]) and system.asked[-1] == "start"

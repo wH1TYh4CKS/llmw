@@ -635,7 +635,9 @@ class _Desktop:
 
     def __init__(self, due: bool) -> None:
         self.due = due
-        self.server: Any = None  # the server this command started
+        self.server: Any = None  # the backend that starts, or started, this command's server
+        self.started = False  # its start() has returned
+        self.before: int | None = None  # the server active.json named before start()
         self.lock: Any = None  # preempt.lock(), until the server is started
 
     def unlock(self) -> None:
@@ -648,8 +650,10 @@ class _Desktop:
             return
         self.due = False
         try:
-            if self.server:
-                self.server.stop()  # a desktop must not start while our server holds the cards
+            if self.server:  # an event may fall between start() returning and `started`
+                state = None if self.started else self.server._read_active()
+                if self.started or (state and state.pid != self.before):
+                    self.server.stop()  # a desktop must not start while our server holds the cards
         finally:
             preempt.restore(verbose=True, held=self.lock)
 
@@ -680,8 +684,11 @@ def _plan_and_start(args: argparse.Namespace, entry: Any, overrides: dict[str, A
         for w in launch.warnings:
             print(f"  ! {w}")
     backend = backend_for_engine(engine, runtime=overrides.get("runtime") or (entry.runtime or "python"))
-    state = backend.start(entry.repo, launch.args, port=SERVE_PORT, env_extra=launch.env, binary=launch.binary)
+    existing = backend._read_active()
+    desktop.before = existing.pid if existing else None
     desktop.server = backend
+    state = backend.start(entry.repo, launch.args, port=SERVE_PORT, env_extra=launch.env, binary=launch.binary)
+    desktop.started = True
     desktop.unlock()
     catalog.touch_last_used(entry.repo, launch.args)
     print(f"started {engine} pid={state.pid} port={state.port} engine={state.engine} log={state.log_path}")
