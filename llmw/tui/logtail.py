@@ -26,9 +26,12 @@ def split_lines(chunk: str) -> tuple[str, ...]:
     return tuple(line for line in chunk.replace("\r", "\n").split("\n") if line.strip())
 
 
-def read_from(path: str, offset: int, window: int = WINDOW_BYTES) -> tuple[tuple[str, ...], int]:
-    """Read from `offset` to EOF (capped at `window`). Returns (lines, new offset).
+def read_from(path: str, offset: int, window: int = WINDOW_BYTES,
+              final: bool = False) -> tuple[tuple[str, ...], int]:
+    """Read from `offset` to the last line end (capped at `window`). Returns (lines, new offset).
 
+    A line still being written stays unread, so a key is never shown in two
+    pieces the mask cannot match; `final` (the server has ended) reads it too.
     A file that shrank — rotated, or replaced by a new run — resets to 0 rather
     than seeking past its end.
     """
@@ -41,16 +44,25 @@ def read_from(path: str, offset: int, window: int = WINDOW_BYTES) -> tuple[tuple
     if size == offset:
         return (), offset
     start = max(offset, size - window)
+    cut = start > offset  # the window may begin inside a line
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            handle.seek(start)
-            chunk = handle.read()
+        with open(path, "rb") as handle:
+            handle.seek(start - cut)
+            data = handle.read(size - start + cut)
     except OSError:
         return (), offset
-    return split_lines(chunk), size
+    end = len(data) if final else max(data.rfind(b"\n"), data.rfind(b"\r")) + 1
+    begin = 0
+    if cut:
+        ends = [i for i in (data.find(b"\n"), data.find(b"\r")) if i >= 0]
+        begin = min(ends) + 1 if ends else len(data)
+    if end <= begin:
+        return (), offset
+    return split_lines(data[begin:end].decode("utf-8", "replace")), start - cut + end
 
 
-def advance(tail: LogTail | None, path: str | None, keep: int = KEEP_LINES) -> LogTail | None:
+def advance(tail: LogTail | None, path: str | None, keep: int = KEEP_LINES,
+            final: bool = False) -> LogTail | None:
     """Next window for `path`, carrying at most `keep` rendered lines.
 
     The offset belongs to the path, not to the wizard: `log_path` is new per
@@ -62,7 +74,7 @@ def advance(tail: LogTail | None, path: str | None, keep: int = KEEP_LINES) -> L
         return None
     if tail is None or tail.path != path:
         tail = LogTail(path=path, lines=(), offset=0)
-    lines, offset = read_from(tail.path, tail.offset)
+    lines, offset = read_from(tail.path, tail.offset, final=final)
     if not lines and offset == tail.offset:
         return tail
     combined = (tail.lines + lines)[-keep:]

@@ -204,7 +204,10 @@ class DeployWizard(ModalScreen[bool]):
         self.serving = state
         # log_path must be re-read from /status *after* /serve: it is new per
         # launch, and tailing it earlier reads the previous run's log.
-        self.tail = logtail.advance(self.tail, state.log_path)
+        # Once the server has ended, no line end will follow: show the rest too.
+        ended = self._spawned and not state.running
+        path = state.log_path or (self.tail.path if ended and self.tail else None)
+        self.tail = logtail.advance(self.tail, path, final=ended)
         if self.tail is not None:
             # The log is read from disk here, not through the daemon, so the key is hidden here too.
             shown = "\n".join(self.tail.lines[-TAIL_LINES:])

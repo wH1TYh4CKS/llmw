@@ -125,3 +125,30 @@ def test_advance_starts_from_a_fresh_tail_for_an_unseen_path(tmp_path):
     stale = LogTail(path="/somewhere/else.log", lines=("stale",), offset=999)
     tail = logtail.advance(stale, path)
     assert "stale" not in tail.lines
+
+
+def test_read_from_holds_a_line_until_its_end_arrives(tmp_path):
+    file = tmp_path / "vllm.log"
+    path = write(file, "one\nhalf sk-llmw-made-up")
+    lines, offset = logtail.read_from(path, 0)
+    assert lines == ("one",)
+    assert offset == len("one\n")
+    assert logtail.read_from(path, offset) == ((), offset)
+    write(file, "one\nhalf sk-llmw-made-up-key done\n")
+    lines, _ = logtail.read_from(path, offset)
+    assert lines == ("half sk-llmw-made-up-key done",)
+
+
+def test_advance_shows_a_last_line_without_line_end_when_final(tmp_path):
+    path = write(tmp_path / "vllm.log", "one\nlast words")
+    tail = logtail.advance(None, path)
+    assert tail.lines == ("one",)
+    tail = logtail.advance(tail, path, final=True)
+    assert tail.lines == ("one", "last words")
+
+
+def test_read_from_drops_a_line_cut_by_the_window(tmp_path):
+    """The window may begin inside a key; that rest of a line is not shown."""
+    path = write(tmp_path / "vllm.log", "x sk-llmw-made-up-key\nlast\n")
+    lines, _ = logtail.read_from(path, 0, window=12)
+    assert lines == ("last",)

@@ -108,3 +108,44 @@ def test_both_log_files_are_private(stack, monkeypatch):
 def test_a_missing_log_folder_fails_as_before(tmp_path):
     with pytest.raises(FileNotFoundError):
         tokens.open_private(tmp_path / "nope" / "x.log")
+
+
+@pytest.mark.asyncio
+async def test_deploy_screen_never_shows_a_key_that_arrives_in_two_writes(tmp_path, stack):
+    """A key of the user's own shape would not be caught by the pattern, so the stored one is such a key."""
+    from textual.widgets import Static
+    from llmw.tui.models import DeployPlan, Ok, ServingState
+    from llmw.tui.screens.deploy import DeployWizard
+    from tests.test_screens_flow import Host, settle
+
+    own = "own-made-up-key-0123456789"
+    tokens.API_TOKEN_PATH.write_text(own + "\n")
+    log = stack.logs / "vllm-1.log"
+    log.write_text(f"loading\nhalf {own[:18]}")
+    running = [True]
+    wizard = DeployWizard(
+        repo="org/model",
+        plan_fn=lambda repo: Ok(DeployPlan(repo=repo, engine="vllm")),
+        serve_fn=lambda repo: Ok({"pid": 1}),
+        status_fn=lambda: Ok(ServingState(running=running[0], healthy=False, log_path=str(log))),
+    )
+    app = Host(wizard)
+    async with app.run_test() as pilot:
+        await settle(pilot)
+        screen = app.screen
+        screen.confirm()
+        await settle(pilot, times=10)
+
+        def shown() -> str:
+            return str(screen.query_one("#deploy-log", Static).content)
+
+        assert shown() == "loading"
+        with log.open("a") as f:
+            f.write(f"{own[18:]} done\nbye without line end")
+        screen.poll()
+        await settle(pilot, times=10)
+        assert shown() == "loading\nhalf *** done"
+        running[0] = False
+        screen.poll()
+        await settle(pilot, times=10)
+        assert shown() == "loading\nhalf *** done\nbye without line end"
