@@ -23,7 +23,7 @@ from typing import Any
 import requests
 
 from llmw.config import ACTIVE_FILE, LOG_DIR, RUN_DIR, SERVE_PID_FILE, SERVE_PORT, ensure_dirs
-from llmw.tokens import mask_args
+from llmw.tokens import mask_args, open_private
 
 
 @dataclass
@@ -118,7 +118,7 @@ class SubprocessBackend:
             log_path = LOG_DIR / f"{self.engine}-{int(time.time())}.log"
             env = build_subprocess_env(extra=env_extra or None)
             cmd = self.build_command(args, binary=binary)
-            with open(log_path, "ab", buffering=0) as log:
+            with open_private(log_path) as log:
                 proc = subprocess.Popen(
                     cmd,
                     stdout=log,

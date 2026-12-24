@@ -6,9 +6,12 @@ compatible with the old llm_manager for easy migration).
 """
 from __future__ import annotations
 
+import codecs
 import hmac
+import os
 import secrets
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 
 from llmw.config import API_TOKEN_PATH, HF_TOKEN_PATH, ensure_dirs
@@ -83,3 +86,36 @@ def mask_args(args: Iterable[str]) -> list[str]:
 
 def mask_env(env: Mapping[str, str] | None) -> dict[str, str]:
     return {k: MASK if k in _KEY_ENV else v for k, v in (env or {}).items()}
+
+
+def mask_text(text: str) -> str:
+    """Log text for screens and answers: the stored token is replaced."""
+    token = get_api_token()
+    return text.replace(token, MASK) if token else text
+
+
+def follow_masked(path: Path, tail_bytes: int = 50_000, sleep: Callable[[float], None] = time.sleep) -> Iterator[str]:
+    """Like `tail -f`, with the stored token replaced. A token that arrives in two reads is held back until it is whole."""
+    token = get_api_token()
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    held = ""
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size > tail_bytes:
+            f.seek(size - tail_bytes)
+            f.readline()  # the first line may begin in the middle of a token
+        while True:
+            chunk = f.read(65_536)
+            if not chunk:
+                sleep(0.5)
+                continue
+            held = (held + decoder.decode(chunk)).replace(token, MASK)
+            keep = next((n for n in range(min(len(token) - 1, len(held)), 0, -1) if held.endswith(token[:n])), 0)
+            out, held = held[:len(held) - keep], held[len(held) - keep:]
+            if out:
+                yield out
+
+
+def open_private(path: Path):
+    """A log file only its owner can read; a server may print its key."""
+    return open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab", buffering=0)

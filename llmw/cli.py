@@ -593,11 +593,12 @@ def cmd_logs(args: argparse.Namespace) -> int:
         return 1
     if args.follow:
         try:
-            subprocess.run(["tail", "-f", "-n", "200", str(log)], check=False)
+            for part in tokens.follow_masked(log):
+                print(part, end="", flush=True)
         except KeyboardInterrupt:
             pass
         return 0
-    print(log.read_text("utf-8", errors="replace")[-50_000:])
+    print(tokens.mask_text(log.read_text("utf-8", errors="replace"))[-50_000:])
     return 0
 
 
@@ -622,7 +623,7 @@ def _daemon_detach() -> int:
             PID_FILE.unlink(missing_ok=True)
     log = LOG_DIR / f"daemon-{int(time.time())}.log"
     cmd = [sys.executable, "-m", "llmw.daemon"]
-    with open(log, "ab", buffering=0) as f:
+    with tokens.open_private(log) as f:
         proc = subprocess.Popen(
             cmd, stdout=f, stderr=subprocess.STDOUT,
             start_new_session=True, cwd=str(RUN_DIR),

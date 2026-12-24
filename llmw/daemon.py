@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from llmw import autoconfig, catalog, downloader, hardware, hub_search, recover
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
 from llmw.config import ADMIN_PORT, BIND_HOST, SERVE_PORT
-from llmw.tokens import MASK, get_api_token, token_matches
+from llmw.tokens import get_api_token, mask_text, token_matches
 
 log = logging.getLogger("llmw.daemon")
 
@@ -244,9 +244,8 @@ def build_app() -> FastAPI:
         except OSError:
             return {"which": which, "path": str(latest), "lines": []}
         # tqdm uses \r — split on both newlines and carriage returns so we see live progress.
-        chunks = [c for c in text.replace("\r", "\n").split("\n") if c.strip()]
-        token = get_api_token()
-        chunks = [c.replace(token, MASK) for c in chunks[-lines:]]
+        chunks = [c for c in mask_text(text).replace("\r", "\n").split("\n") if c.strip()]
+        chunks = chunks[-lines:]
         return {"which": which, "path": str(latest), "lines": chunks}
 
     @app.get("/progress", dependencies=[Depends(_auth)])
