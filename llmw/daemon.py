@@ -29,6 +29,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pathlib import Path
+from huggingface_hub.utils import HfHubHTTPError
 from pydantic import BaseModel, Field
 
 from llmw import autoconfig, catalog, downloader, hardware, hub_search, recover
@@ -90,6 +91,30 @@ def _plan_llama_cpp(hw_profile, entry, gguf_path, overrides):
         raise HTTPException(422, str(exc)) from exc
 
 
+def _download(repo: str, revision: str):
+    """A repo the Hub does not give out is a 4xx with one line, never a 500."""
+    try:
+        return downloader.ensure_downloaded(repo, revision)
+    except HfHubHTTPError as exc:
+        raise HTTPException(*downloader.hub_error(exc, repo)) from exc
+
+
+def _resolve_gguf(snapshot_dir: str, quant: str | None) -> Path:
+    """A quant that matches no file, or more than one, is a 422 with its text."""
+    try:
+        return catalog.resolve_gguf(snapshot_dir, quant)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _backend(engine: str, runtime: str):
+    """An unknown engine or runtime is a 422 with its text."""
+    try:
+        return backend_for_engine(engine, runtime=runtime)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 def _parse_overrides(raw: str) -> dict[str, Any]:
     """Decode the `overrides` query string; a malformed value is a 400."""
     if not raw:
@@ -144,9 +169,7 @@ def build_app() -> FastAPI:
     async def pull(body: PullBody) -> dict[str, Any]:
         _model_name(body.repo)
         loop = asyncio.get_event_loop()
-        entry = await loop.run_in_executor(
-            None, lambda: downloader.ensure_downloaded(body.repo, body.revision)
-        )
+        entry = await loop.run_in_executor(None, _download, body.repo, body.revision)
         return entry.to_dict()
 
     @app.get("/search", dependencies=[Depends(_auth)])
@@ -189,8 +212,7 @@ def build_app() -> FastAPI:
         ov.setdefault("api_key", get_api_token())
         engine = select_engine(entry, ov.get("engine"))
         if engine == "llama-cpp":
-            from llmw.catalog import resolve_gguf
-            gguf_path = resolve_gguf(entry.local_path or repo, ov.get("quant"))
+            gguf_path = _resolve_gguf(entry.local_path or repo, ov.get("quant"))
             launch = _plan_llama_cpp(hw_profile, entry, gguf_path, ov)
         else:
             launch = autoconfig.plan(hw_profile, entry, overrides=ov)
@@ -201,18 +223,17 @@ def build_app() -> FastAPI:
         _model_name(body.repo)
         entry = catalog.get(body.repo)
         if entry is None or not catalog.is_downloaded(body.repo):
-            entry = await asyncio.to_thread(downloader.ensure_downloaded, body.repo, body.revision)
+            entry = await asyncio.to_thread(_download, body.repo, body.revision)
         entry = await asyncio.to_thread(catalog.refresh_entry, body.repo) or entry
         hw_profile = await asyncio.to_thread(hardware.detect)
         overrides = dict(body.overrides)
         overrides.setdefault("api_key", get_api_token())
         engine = select_engine(entry, overrides.get("engine"))
-        backend = backend_for_engine(
+        backend = _backend(
             engine, runtime=overrides.get("runtime") or (entry.runtime or "python")
         )
         if engine == "llama-cpp":
-            from llmw.catalog import resolve_gguf
-            gguf_path = resolve_gguf(entry.local_path or body.repo, overrides.get("quant"))
+            gguf_path = _resolve_gguf(entry.local_path or body.repo, overrides.get("quant"))
             launch = _plan_llama_cpp(hw_profile, entry, gguf_path, overrides)
         else:
             launch = autoconfig.plan(hw_profile, entry, overrides=overrides)

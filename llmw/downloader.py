@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from huggingface_hub import HfApi, snapshot_download
+from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
 from huggingface_hub.utils import HfHubHTTPError
 
 from llmw.catalog import (
@@ -45,6 +46,16 @@ def _hf_home_override() -> Iterator[None]:
             os.environ.pop("HF_HOME", None)
         else:
             os.environ["HF_HOME"] = prev
+
+
+def hub_error(exc: HfHubHTTPError, repo: str) -> tuple[int, str]:
+    """A Hub refusal as (HTTP status for our caller, one line of text)."""
+    status = getattr(exc.response, "status_code", None)
+    if isinstance(exc, GatedRepoError) or (status in (401, 403) and not isinstance(exc, RepositoryNotFoundError)):
+        return 403, f"no access to {repo} on Hugging Face (gated or private)"
+    if status == 404 or isinstance(exc, RepositoryNotFoundError):
+        return 404, f"{repo} was not found on Hugging Face (or needs a token)"
+    return 502, f"Hugging Face answered {status} for {repo}"
 
 
 def fetch_repo_metadata(repo: str, revision: str = "main") -> dict[str, Any]:
