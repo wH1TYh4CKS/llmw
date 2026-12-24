@@ -16,7 +16,7 @@ llmw --help
 python -m pytest -q              # no GPU, server or network needed
 ```
 
-Serving a model also needs the engine on the server: `pip install vllm` (GPU, CUDA) and/or a `llama-server` binary from llama.cpp. `llmw doctor` reports what is missing.
+Serving a model also needs the engine on the server: `pip install vllm` (GPU, CUDA) and/or a `llama-server` binary from llama.cpp. `llmw doctor` checks only the vLLM side: that the data folder is writable, a GPU is detected, `import vllm` works, the API token (created if missing) and the Hugging Face token exist, and the systemd service is active; it also reports whether the admin daemon answers. It does not look for a `llama-server` binary or `llama-cpp-python`.
 
 ## What it does
 
