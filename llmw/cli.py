@@ -519,11 +519,11 @@ def cmd_use(args: argparse.Namespace) -> int:
         _print_json({"engine": engine, **launch.to_dict()})
         return 0
     print(f"# {engine} launch args:")
-    for a in launch.args:
+    for a in tokens.mask_args(launch.args):
         print(f"  {a}")
     if launch.env:
         print("# subprocess env:")
-        for k, v in launch.env.items():
+        for k, v in tokens.mask_env(launch.env).items():
             print(f"  {k}={v}")
     if launch.warnings:
         print("# warnings:")

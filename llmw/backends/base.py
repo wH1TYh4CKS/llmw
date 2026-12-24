@@ -23,6 +23,7 @@ from typing import Any
 import requests
 
 from llmw.config import ACTIVE_FILE, LOG_DIR, RUN_DIR, SERVE_PID_FILE, SERVE_PORT, ensure_dirs
+from llmw.tokens import mask_args
 
 
 @dataclass
@@ -42,7 +43,7 @@ class ActiveState:
             "port": self.port,
             "log_path": self.log_path,
             "started_at": self.started_at,
-            "args": self.args,
+            "args": mask_args(self.args),
             "engine": self.engine,
         }
 

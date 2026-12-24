@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from llmw.config import CATALOG_PATH, MODELS_DIR, ensure_dirs
+from llmw.tokens import mask_args
 
 _LOCK = threading.Lock()
 
@@ -45,7 +46,9 @@ class ModelEntry:
     binary: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["last_launch_args"] = mask_args(self.last_launch_args)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ModelEntry":
@@ -66,6 +69,9 @@ def _load_raw() -> dict[str, dict[str, Any]]:
 
 def _save_raw(data: dict[str, dict[str, Any]]) -> None:
     ensure_dirs()
+    for entry in data.values():  # a catalog written by an older version may still hold a key
+        if isinstance(entry, dict) and entry.get("last_launch_args"):
+            entry["last_launch_args"] = mask_args(entry["last_launch_args"])
     fd, tmp = tempfile.mkstemp(prefix="catalog.", suffix=".json", dir=str(CATALOG_PATH.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -115,7 +121,7 @@ def touch_last_used(repo: str, args: Iterable[str] | None = None) -> None:
             return
         raw[repo]["last_used_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if args is not None:
-            raw[repo]["last_launch_args"] = list(args)
+            raw[repo]["last_launch_args"] = mask_args(args)
         _save_raw(raw)
 
 

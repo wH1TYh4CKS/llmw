@@ -22,6 +22,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Label, ProgressBar, Static
 from textual.worker import Worker, WorkerState
 
+from llmw.tokens import MASK, get_api_token
 from llmw.tui import logtail
 from llmw.tui.models import DeployPlan, LogTail, ServingState
 from llmw.tui.workers import InFlight
@@ -205,7 +206,9 @@ class DeployWizard(ModalScreen[bool]):
         # launch, and tailing it earlier reads the previous run's log.
         self.tail = logtail.advance(self.tail, state.log_path)
         if self.tail is not None:
-            self.query_one("#deploy-log", Static).update("\n".join(self.tail.lines[-TAIL_LINES:]))
+            # The log is read from disk here, not through the daemon, so the key is hidden here too.
+            shown = "\n".join(self.tail.lines[-TAIL_LINES:])
+            self.query_one("#deploy-log", Static).update(shown.replace(get_api_token(), MASK))
         self.query_one("#deploy-status", Static).update(progress_text(state, self._spawned))
         if state.running and state.healthy:
             self._finish(True)

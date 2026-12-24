@@ -26,6 +26,7 @@ from llmw.config import (
     SERVE_PORT, VRAM_HEADROOM_GB,
 )
 from llmw.hardware import HardwareProfile
+from llmw.tokens import mask_args, mask_env
 
 
 @dataclass
@@ -38,7 +39,7 @@ class LaunchPlan:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "args": self.args, "env": self.env, "binary": self.binary,
+            "args": mask_args(self.args), "env": mask_env(self.env), "binary": self.binary,
             "explanation": self.explanation, "warnings": self.warnings,
         }
 
