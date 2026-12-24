@@ -22,7 +22,7 @@ from huggingface_hub.utils import HfHubHTTPError
 
 from llmw import autoconfig, catalog, chat, downloader, hardware, hub_search, preempt, service, tokens
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
-from llmw.backends.base import ServerStateUnknown
+from llmw.backends.base import ServerStateUnknown, SubprocessBackend
 from llmw.client import AdminClient
 from llmw.config import (
     ADMIN_PORT, ADVERTISED_HOST, BIND_HOST, LOG_DIR, PID_FILE, RUN_DIR,
@@ -685,20 +685,28 @@ def _locally_ready(entry: Any) -> bool:
 def cmd_stop(args: argparse.Namespace) -> int:
     client = _client()
     if client:
-        _print_json(client.stop())
+        answer = client.stop()
+        left = answer.pop("not_cleared", None)
+        _print_json(answer)
     else:
         backend = get_active_backend()
-        if backend is None:
+        stopped = backend.stop() if backend else False
+        # With --restore an unreadable file stays: the desktop never starts in the command that
+        # removes it. restore() below names it and `llmw stop`.
+        keep = getattr(args, "restore", False) and SubprocessBackend.server_state()[1]
+        left = None if keep else SubprocessBackend.clear_dead_state()
+        if stopped:
+            print("stopped")
+        elif not left:
             print("nothing running")
-        else:
-            stopped = backend.stop()
-            left = "nothing running" if backend._read_active() is None else "the server did not end"
-            print("stopped" if stopped else left)
+    if left:
+        print(left, file=sys.stderr)
     if getattr(args, "restore", False):
         result = preempt.restore(verbose=True)
         _print_json(result)
-        return 1 if result.get("holding") or result.get("damaged") else 0
-    return 0
+        if result.get("holding") or result.get("damaged"):
+            return 1
+    return 1 if left else 0
 
 
 def cmd_status(args: argparse.Namespace) -> int:

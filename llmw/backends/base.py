@@ -20,16 +20,38 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import requests
 
 from llmw.config import ACTIVE_FILE, LOG_DIR, RUN_DIR, SERVE_PID_FILE, SERVE_PORT, ensure_dirs
 from llmw.tokens import mask_args, open_private
 
+try:
+    import fcntl
+except ImportError:  # no flock: nothing is locked
+    fcntl = None
+
 STARTING = "starting"  # in serve.pid from before a server is spawned until its number is known
 KILL_WAIT_S = 5.0  # how long a killed server may take to be gone
+START_LOCK = "start.lock"  # held while start() runs, so `stop` does not clear its mark
 _BOOT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def lock_file(path: Path, *, wait: bool) -> IO | None:
+    """The open file that holds an exclusive flock on `path` (close it to let go); None when taken."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a")
+    if fcntl:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            f.close()
+            return None
+        except BaseException:
+            f.close()
+            raise
+    return f
 
 
 def _boot_id() -> str:
@@ -201,6 +223,78 @@ class SubprocessBackend:
         return cls._server_alive(pid)
 
     @classmethod
+    def clear_dead_state(cls) -> str | None:
+        """Remove active.json and serve.pid once it is proven that no llmw server lives.
+
+        None when nothing is left to do; else one line: why not, and the commands."""
+        paths = [p for p in (ACTIVE_FILE, SERVE_PID_FILE) if os.path.lexists(p)]
+        if not paths:
+            return None
+        lock = lock_file(RUN_DIR / START_LOCK, wait=False)
+        if lock is None:
+            return "not cleared: an llmw server start is running; once it has ended, run: llmw stop"
+        with lock:
+            live, unknown = cls.server_state()
+            if live:  # each leads its own process group
+                names = ", ".join(f"pid={pid} {name}" for pid, name in live.items())
+                kill = "kill -9 -- " + " ".join(f"-{pid}" for pid in live)
+                return f"not cleared, an llmw server still runs ({names}); run: {kill}; llmw stop"
+            if unknown:
+                found = cls._run_dir_processes()
+                if found is None:
+                    files = " ".join(shlex.quote(str(p)) for p in paths)
+                    return ("not cleared: the processes cannot be listed; once no llmw model server runs, "
+                            f"run: rm -r {files}")
+                if found:
+                    names = ", ".join(f"pid={pid} {name}" for pid, name in found.items())
+                    kill = "kill " + " ".join(map(str, found))
+                    return f"not cleared, a model server may run ({names}); run: {kill}; llmw stop"
+            for path in paths:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as exc:
+                    return (f"not cleared: {path} cannot be removed ({type(exc).__name__}); "
+                            f"run: rm -r {shlex.quote(str(path))}; llmw stop")
+        return None
+
+    @staticmethod
+    def _run_dir_processes() -> dict[int, str] | None:
+        """{pid: name} of what runs in the run folder, where llmw starts its servers; None when unknown.
+
+        Not counted: this process and its parents, and the llmw daemon."""
+        from llmw.config import PID_FILE
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return None
+        skip, pid = set(), os.getpid()
+        while pid > 1 and pid not in skip:
+            skip.add(pid)
+            try:
+                with open(f"/proc/{pid}/stat", "rb") as f:
+                    pid = int(f.read().rsplit(b")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                break
+        try:
+            skip.add(int(PID_FILE.read_text().strip()))
+        except (OSError, ValueError):
+            pass
+        run_dir, found = os.path.realpath(RUN_DIR), {}
+        for entry in entries:
+            if not entry.isdigit() or int(entry) in skip:
+                continue
+            try:
+                if os.readlink(f"/proc/{entry}/cwd") != run_dir:
+                    continue
+                with open(f"/proc/{entry}/stat", "rb") as f:
+                    head, tail = f.read().rsplit(b")", 1)
+            except (OSError, ValueError):  # ended meanwhile, or not ours to look at
+                continue
+            if tail.split()[0] != b"Z":
+                found[int(entry)] = head.split(b"(", 1)[1].decode(errors="replace")
+        return found
+
+    @classmethod
     def _server_alive(cls, pid: int) -> bool:
         """The server or anything in the process group it leads (its workers) still runs."""
         if cls._pid_alive(pid):
@@ -249,7 +343,7 @@ class SubprocessBackend:
         env_extra: dict[str, str] | None = None,
         binary: str | None = None,
     ) -> ActiveState:
-        with self._lock:
+        with self._lock, lock_file(RUN_DIR / START_LOCK, wait=True):
             live, unknown = self.server_state()
             existing = self._read_active()
             problems = [f"{path} {why}" for path, why in unknown]
@@ -257,8 +351,7 @@ class SubprocessBackend:
                          for pid in live if not existing or pid != existing.pid]
             if problems:
                 raise ServerStateUnknown(
-                    "no server started: " + "; ".join(problems) + ". Make sure no llmw model server runs "
-                    f"(end it), then remove {ACTIVE_FILE.name} and {SERVE_PID_FILE.name} in {SERVE_PID_FILE.parent}")
+                    "no server started: " + "; ".join(problems) + ". To clear it, run: llmw stop")
             if existing and self._recorded_alive(existing.pid):
                 if not replace:
                     raise RuntimeError(f"{existing.engine} already serving {existing.repo} (pid {existing.pid})")

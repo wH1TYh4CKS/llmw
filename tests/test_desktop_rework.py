@@ -118,3 +118,65 @@ def test_the_mark_holds_the_boot(monkeypatch, stack, system):
     with pytest.raises(FileNotFoundError):
         cli.main(["use", repo])
     assert seen == [f"starting {boot_id()}"]
+
+
+# -- 2. llmw stop clears what is proven dead --
+
+@pytest.mark.parametrize("files", [
+    {"active.json": "{ broken"}, {"serve.pid": "starting"}, {"serve.pid": ""},
+    {"active.json": "[1]", "serve.pid": "garbage"}, {"active.json": "{ broken", "serve.pid": "999999999"},
+], ids=["active", "mark", "empty", "both", "dead number"])
+def test_stop_clears_unreadable_files_when_nothing_lives(capsys, stack, system, files):
+    owe_desktop(system)
+    for name, text in files.items():
+        (stack.run / name).write_text(text)
+    assert cli.main(["stop"]) == 0, capsys.readouterr().err
+    assert not stack.active_file.exists() and not (stack.run / "serve.pid").exists()
+    assert system.asked == [] and cli.main(["stop", "--restore"]) == 0
+    assert system.asked == ["start"]
+
+
+@pytest.mark.parametrize("name, text", [("serve.pid", "starting"), ("active.json", "{ broken")])
+def test_stop_keeps_the_files_while_a_server_may_live(capsys, stack, system, sleeper, name, text):
+    owe_desktop(system)
+    pid = sleeper(cwd=stack.run)  # a server llmw started and never recorded
+    (stack.run / name).write_text(text)
+    assert cli.main(["stop"]) == 1
+    out = capsys.readouterr()
+    assert out.err.count("\n") == 1 and f"kill {pid}; llmw stop" in out.err and "nothing running" not in out.out
+    assert (stack.run / name).read_text() == text and alive(pid)
+
+
+def test_stop_names_a_server_that_only_serve_pid_knows(capsys, stack, system, sleeper):
+    pid = sleeper()
+    (stack.run / "serve.pid").write_text(str(pid))
+    assert cli.main(["stop"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and f"kill -9 -- -{pid}; llmw stop" in err
+    assert (stack.run / "serve.pid").exists() and alive(pid)
+
+
+def test_stop_prints_the_command_for_a_file_it_cannot_remove(capsys, stack, system):
+    stack.active_file.mkdir()
+    assert cli.main(["stop"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and f"rm -r {stack.active_file}; llmw stop" in err
+
+
+def test_stop_clears_nothing_while_a_start_is_running(capsys, stack, system):
+    (stack.run / "serve.pid").write_text("starting")
+    with open(stack.run / "start.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert cli.main(["stop"]) == 1
+    assert "start is running" in capsys.readouterr().err
+    assert (stack.run / "serve.pid").read_text() == "starting"
+
+
+def test_daemon_stop_clears_and_says_what_it_cannot(stack, sleeper):
+    (stack.run / "serve.pid").write_text("starting")
+    assert stack.client.post("/stop", headers=stack.headers).json() == {"stopped": False}
+    assert not (stack.run / "serve.pid").exists()
+    pid = sleeper(cwd=stack.run)
+    (stack.run / "serve.pid").write_text("starting")
+    answer = stack.client.post("/stop", headers=stack.headers).json()
+    assert f"kill {pid}; llmw stop" in answer["not_cleared"]

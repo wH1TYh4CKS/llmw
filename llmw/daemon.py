@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 
 from llmw import autoconfig, catalog, downloader, hardware, hub_search, recover
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
+from llmw.backends.base import ServerStateUnknown, SubprocessBackend
 from llmw.config import ADMIN_PORT, BIND_HOST, SERVE_PORT
 from llmw.tokens import get_api_token, mask_text, token_matches
 
@@ -270,7 +271,9 @@ def build_app() -> FastAPI:
     @app.post("/stop", dependencies=[Depends(_auth)])
     async def stop() -> dict[str, Any]:
         backend = _resolve_backend()
-        return {"stopped": await asyncio.to_thread(backend.stop)}
+        stopped = await asyncio.to_thread(backend.stop)
+        left = await asyncio.to_thread(SubprocessBackend.clear_dead_state)
+        return {"stopped": stopped, **({"not_cleared": left} if left else {})}
 
     @app.get("/logs/tail", dependencies=[Depends(_auth)])
     def logs_tail(which: str = "daemon", lines: int = Query(30, ge=1)) -> dict[str, Any]:

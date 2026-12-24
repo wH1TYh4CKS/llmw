@@ -209,7 +209,8 @@ def _card_holders() -> tuple[list[str], list[str]]:
         commands.append("llmw stop" if pid == recorded else f"kill {pid}")
     for path, why in unknown:
         holders.append(f"unknown: {path} {why}")
-        commands.append(f"rm {path}  # only once no llmw model server runs")
+        if "llmw stop" not in commands:
+            commands.append("llmw stop")  # clears the file, or says why it cannot
     others: list[int] = []
     never = {os.getpid()}  # with init: not in a kill line, though listed as holders
     try:
