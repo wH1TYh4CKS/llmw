@@ -6,7 +6,9 @@ compatible with the old llm_manager for easy migration).
 """
 from __future__ import annotations
 
+import hmac
 import secrets
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from llmw.config import API_TOKEN_PATH, HF_TOKEN_PATH, ensure_dirs
@@ -47,3 +49,37 @@ def get_hf_token() -> str | None:
 
 def set_hf_token(value: str) -> None:
     _write(HF_TOKEN_PATH, value.strip())
+
+
+MASK = "***"
+_KEY_FLAGS = ("--api-key", "--api_key")
+_KEY_ENV = ("VLLM_API_KEY", "LLAMA_API_KEY")
+
+
+def token_matches(given: str) -> bool:
+    """Constant-time comparison with the stored token."""
+    expected = get_api_token()
+    return bool(expected) and hmac.compare_digest(
+        given.encode("utf-8", "surrogatepass"), expected.encode("utf-8"))
+
+
+def mask_args(args: Iterable[str]) -> list[str]:
+    """A launch command for files, answers and screens: the value after an API key flag is replaced."""
+    out: list[str] = []
+    hide = False
+    for arg in map(str, args):
+        if hide:
+            out.append(MASK)
+            hide = False
+        elif arg in _KEY_FLAGS:
+            out.append(arg)
+            hide = True
+        elif arg.startswith(tuple(f"{flag}=" for flag in _KEY_FLAGS)):
+            out.append(f"{arg.split('=', 1)[0]}={MASK}")
+        else:
+            out.append(arg)
+    return out
+
+
+def mask_env(env: Mapping[str, str] | None) -> dict[str, str]:
+    return {k: MASK if k in _KEY_ENV else v for k, v in (env or {}).items()}
