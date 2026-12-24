@@ -9,6 +9,7 @@ from __future__ import annotations
 import codecs
 import hmac
 import os
+import re
 import secrets
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -88,14 +89,28 @@ def mask_env(env: Mapping[str, str] | None) -> dict[str, str]:
     return {k: MASK if k in _KEY_ENV else v for k, v in (env or {}).items()}
 
 
+_KEY_PREFIX = "sk-llmw-"
+_KEY_SHAPE = re.compile(_KEY_PREFIX + r"[A-Za-z0-9_-]+")  # also a key from before a rotate, or half of one
+_KEY_AT_END = re.compile(_KEY_PREFIX + r"[A-Za-z0-9_-]*\Z")
+
+
 def mask_text(text: str) -> str:
-    """Log text for screens and answers: the stored token is replaced."""
+    """Log text for screens and answers: the stored token and every llmw key is replaced."""
     token = get_api_token()
-    return text.replace(token, MASK) if token else text
+    return _KEY_SHAPE.sub(MASK, text.replace(token, MASK) if token else text)
+
+
+def _unfinished(text: str, token: str) -> int:
+    """How many characters at the end of `text` may be a key that is not whole yet."""
+    match = _KEY_AT_END.search(text)
+    if match:
+        return len(match.group())
+    return max((n for word in (token, _KEY_PREFIX) for n in range(1, min(len(word), len(text) + 1))
+                if text.endswith(word[:n])), default=0)
 
 
 def follow_masked(path: Path, tail_bytes: int = 50_000, sleep: Callable[[float], None] = time.sleep) -> Iterator[str]:
-    """Like `tail -f`, with the stored token replaced. A token that arrives in two reads is held back until it is whole."""
+    """Like `tail -f`, with keys replaced as in `mask_text`. A key that arrives in two reads is held back until it is whole."""
     token = get_api_token()
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     held = ""
@@ -110,10 +125,10 @@ def follow_masked(path: Path, tail_bytes: int = 50_000, sleep: Callable[[float],
                 sleep(0.5)
                 continue
             held = (held + decoder.decode(chunk)).replace(token, MASK)
-            keep = next((n for n in range(min(len(token) - 1, len(held)), 0, -1) if held.endswith(token[:n])), 0)
+            keep = _unfinished(held, token)
             out, held = held[:len(held) - keep], held[len(held) - keep:]
             if out:
-                yield out
+                yield _KEY_SHAPE.sub(MASK, out)
 
 
 def open_private(path: Path):

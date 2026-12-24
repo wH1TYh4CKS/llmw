@@ -110,6 +110,35 @@ def test_a_missing_log_folder_fails_as_before(tmp_path):
         tokens.open_private(tmp_path / "nope" / "x.log")
 
 
+OLD = "sk-llmw-old-made-up-key-9876543210"
+
+
+def test_every_llmw_key_is_masked_also_one_from_before_a_rotate(stack):
+    assert tokens.mask_text(f"a {OLD} b {KEY} c {OLD[:18]}") == "a *** b *** c ***"
+    _serve_and_log(stack, f"one\ntwo {OLD}\n")
+    assert stack.get("/logs/tail", which="engine", lines=10).json()["lines"] == ["one", "two ***"]
+
+
+def test_follow_masked_hides_an_old_key_that_arrives_in_pieces(stack, tmp_path):
+    path = tmp_path / "f.log"
+    path.write_text("a sk-ll")
+    pieces = iter(["mw-old-made", "-up-key-9876543210", " end\n"])
+
+    def sleep(_s):
+        try:
+            text = next(pieces)
+        except StopIteration:
+            raise KeyboardInterrupt
+        with path.open("a") as f:
+            f.write(text)
+
+    seen = []
+    with pytest.raises(KeyboardInterrupt):
+        for part in tokens.follow_masked(path, sleep=sleep):
+            seen.append(part)
+    assert "".join(seen) == "a *** end\n"
+
+
 @pytest.mark.asyncio
 async def test_deploy_screen_never_shows_a_key_that_arrives_in_two_writes(tmp_path, stack):
     """A key of the user's own shape would not be caught by the pattern, so the stored one is such a key."""
