@@ -239,10 +239,22 @@ def _say(text: str, *, err: bool = False) -> None:
 
 def _saved_units() -> list[str]:
     """Units an earlier preempt stopped and nothing has started again."""
-    try:
-        return list(json.loads(PREEMPT_STATE_PATH.read_text("utf-8")).get("stopped_units", []))
-    except (OSError, ValueError, AttributeError, TypeError):
+    if not PREEMPT_STATE_PATH.is_file():
         return []
+    try:
+        return _read_units()
+    except (OSError, ValueError, RecursionError):
+        _say(f"[preempt] WARN {PREEMPT_STATE_PATH} is damaged; what an earlier preempt stopped is lost", err=True)
+        return []
+
+
+def _read_units() -> list[str]:
+    """The units in the state file; ValueError when it is not what preempt() writes."""
+    data = json.loads(PREEMPT_STATE_PATH.read_text("utf-8"))
+    units = data.get("stopped_units") if isinstance(data, dict) else None
+    if not isinstance(units, list) or not all(isinstance(u, str) and u for u in units):
+        raise ValueError("no list of units")
+    return units
 
 
 def preview() -> list[str]:
@@ -310,10 +322,14 @@ def restore(verbose: bool = True) -> dict[str, Any]:
     if not PREEMPT_STATE_PATH.is_file():
         return {"restored": False, "reason": "no preempt state file"}
     try:
-        data = json.loads(PREEMPT_STATE_PATH.read_text("utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return {"restored": False, "reason": f"unreadable state: {exc}"}
-    holders, commands = _card_holders() if data.get("stopped_units") else ([], [])
+        units = _read_units()
+    except (OSError, ValueError, RecursionError):
+        reason = (f"{PREEMPT_STATE_PATH} is damaged or cannot be read, so nothing was started; "
+                  "start the desktop with systemctl, then remove the file")
+        if verbose:
+            _say(f"[restore] {reason}", err=True)
+        return {"restored": False, "reason": reason, "damaged": True}
+    holders, commands = _card_holders() if units else ([], [])
     if holders:
         if verbose:
             for line in ["the desktop is NOT started: a desktop that starts while a program holds",
@@ -324,7 +340,7 @@ def restore(verbose: bool = True) -> dict[str, Any]:
                 "holding": holders, "next": commands}
     started: list[str] = []
     failed: list[dict[str, str]] = []
-    for u in data.get("stopped_units", []):
+    for u in units:
         rc, msg = _systemctl_with_sudo("start", u)
         if rc == 0:
             started.append(u)

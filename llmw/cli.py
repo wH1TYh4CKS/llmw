@@ -697,7 +697,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
     if getattr(args, "restore", False):
         result = preempt.restore(verbose=True)
         _print_json(result)
-        return 1 if result.get("holding") else 0
+        return 1 if result.get("holding") or result.get("damaged") else 0
     return 0
 
 

@@ -250,3 +250,17 @@ def test_every_line_between_popen_and_the_end_of_start(monkeypatch, capsys, stac
             VllmBackend().stop()
         spawned.clear()
     assert results == [True] * (len(lines) - 1) + [False]  # the last line releases the lock
+
+
+@pytest.mark.parametrize("data", [
+    b"{", b"", b"[1]", b"5", b"{}", b'{"stopped_units": 5}', b'{"stopped_units": "gdm"}',
+    b'{"stopped_units": [1]}', b"\xff\xfe",
+])
+def test_a_damaged_preempt_state_is_one_plain_line(capsys, stack, system, data):
+    system.cards, system.desktop = [], False
+    preempt.PREEMPT_STATE_PATH.write_bytes(data)
+    assert cli.main(["stop", "--restore"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "is damaged or cannot be read" in err
+    assert system.asked == [] and preempt.PREEMPT_STATE_PATH.read_bytes() == data
+    assert preempt._saved_units() == []
