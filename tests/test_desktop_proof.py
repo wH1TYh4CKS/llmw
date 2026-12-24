@@ -264,3 +264,15 @@ def test_a_damaged_preempt_state_is_one_plain_line(capsys, stack, system, data):
     assert err.count("\n") == 1 and "is damaged or cannot be read" in err
     assert system.asked == [] and preempt.PREEMPT_STATE_PATH.read_bytes() == data
     assert preempt._saved_units() == []
+
+
+def test_the_kill_line_leaves_out_init_and_llmw(monkeypatch, capsys, stack, system):
+    from llmw import config
+    monkeypatch.setattr(config, "PID_FILE", stack.run / "daemon.pid")
+    (stack.run / "daemon.pid").write_text("999999998")
+    system.cards = [{"pid": p, "name": "n", "vram_mb": 1.0} for p in (1, os.getpid(), 999999998, 999999999)]
+    system.desktop = False
+    preempt.PREEMPT_STATE_PATH.write_text('{"stopped_units": ["display-manager.service"]}')
+    assert cli.main(["stop", "--restore"]) == 1
+    err = capsys.readouterr().err
+    assert "  kill 999999999\n" in err and "pid=1 " in err and system.asked == []

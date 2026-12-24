@@ -213,13 +213,19 @@ def _card_holders() -> tuple[list[str], list[str]]:
         holders.append(f"unknown: {path} {why}")
         commands.append(f"rm {path}  # only once no llmw model server runs")
     others: list[int] = []
+    never = {os.getpid()}  # with init: not in a kill line, though listed as holders
+    try:
+        from llmw.config import PID_FILE
+        never.add(int(PID_FILE.read_text().strip()))  # the llmw daemon
+    except (OSError, ValueError):
+        pass
     for p in procs or []:
         holders.append(f"pid={p['pid']} name={p['name']} vram={p['vram_mb']:.0f}MB")
         try:
             ours = os.getpgid(p["pid"]) in servers
         except OSError:
             ours = False
-        if not ours:
+        if not ours and p["pid"] > 1 and p["pid"] not in never:
             others.append(p["pid"])
     if others:
         commands.append("kill " + " ".join(map(str, others)))
