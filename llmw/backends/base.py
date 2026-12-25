@@ -114,6 +114,18 @@ def _members(pid: int):
             yield int(entry), int(fields[2]), int(fields[3]), int(fields[4])
 
 
+def _program(pid: int) -> int:
+    """The number of the program `pid` belongs to: another one when `pid` is a thread's number."""
+    try:
+        with open(f"/proc/{pid}/status", "rb") as f:
+            for line in f:
+                if line.startswith(b"Tgid:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return pid
+
+
 def _mine(pid: int) -> bool:
     try:
         return os.stat(f"/proc/{pid}").st_uid == os.getuid()
@@ -153,10 +165,17 @@ def _may_be_server(pid: int) -> bool:
 
 def _clearly_no_server(pid: int) -> bool:
     """Something runs under this number, and none of it can be a server llmw started."""
-    run_dir = os.path.realpath(RUN_DIR)
-    found = [n for n, *_ in _members(pid)]
-    return bool(found) and not any(
-        _model_server(_argv(n)) or (_mine(n) and _cwd(n) in (run_dir, None)) for n in found)
+    run_dir, program = os.path.realpath(RUN_DIR), _program(pid)
+    found = [program] if program != pid else [n for n, *_ in _members(pid)]
+
+    def may_serve(n: int) -> bool:
+        argv = _argv(n)
+        if _model_server(argv):
+            return True
+        cwd = _cwd(n) if _mine(n) else ""
+        return cwd == run_dir or (cwd is None and not any(argv))  # nothing to judge it by
+
+    return bool(found) and not any(map(may_serve, found))
 
 
 def _parse_record(text: str) -> tuple[int, bool, bool]:
@@ -374,8 +393,10 @@ class SubprocessBackend:
                 ours = [pid for pid in live if cls._proven(pid)]
                 if len(ours) < len(live):
                     other = " ".join(str(pid) for pid in live if pid not in ours)
+                    # ps shows nothing for a thread's number, so name the program it belongs to
+                    shown = ",".join(str(_program(pid)) for pid in live if pid not in ours)
                     return (f"not cleared ({names}): pid {other} is not proven to be an llmw server, so it "
-                            f"was not ended; check with: ps -fp {other.replace(' ', ',')}; if it is no "
+                            f"was not ended; check with: ps -fp {shown}; if it is no "
                             f"model server, run: rm -r {files}")
                 kill = "kill -9 -- " + " ".join(f"-{pid}" for pid in ours)
                 return f"not cleared, an llmw server still runs ({names}); run: {kill}; llmw stop"

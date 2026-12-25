@@ -215,7 +215,10 @@ detached from any terminal in `data/run`. No `kill` command is printed for other
 cards; they are listed, and ending them is up to you.
 
 `serve.pid` holds the boot and the start time of the server. After a reboot, or when another
-program has the number, the record does not block if that program is clearly no model server.
+program has the number, the record does not block if that program is clearly no model server:
+its command line shows none, and it belongs to another user, or works outside `data/run`, or its
+work folder cannot be read. A number that is now a thread counts as the program the thread
+belongs to. A program of yours whose work folder and command line both cannot be read blocks.
 The bare number of an older version is treated the same way. A live process that `active.json`
 alone names does block.
 
