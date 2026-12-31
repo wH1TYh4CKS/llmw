@@ -11,10 +11,11 @@ import os
 import re
 import tempfile
 import threading
-from dataclasses import dataclass, asdict, field
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from llmw.config import CATALOG_PATH, MODELS_DIR, ensure_dirs
 from llmw.tokens import mask_args
@@ -52,7 +53,7 @@ class ModelEntry:
         return data
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ModelEntry":
+    def from_dict(cls, data: dict[str, Any]) -> ModelEntry:
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in data.items() if k in known})
 

@@ -1,8 +1,11 @@
-import pytest
-from llmw.tui.screens import dashboard
 from llmw.tui.models import (
-    GpuCard, GpuProc, GpuSnapshot, GpuStatic, ServingState,
+    GpuCard,
+    GpuProc,
+    GpuSnapshot,
+    GpuStatic,
+    ServingState,
 )
+from llmw.tui.screens import dashboard
 
 
 def card(**kw):

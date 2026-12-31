@@ -11,14 +11,15 @@ blocking work and never touches a widget; the screen pulls from a
 from __future__ import annotations
 
 import queue
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
+from rich.markup import escape
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from rich.markup import escape
 from textual.widgets import Input, RichLog, Static
 
 from llmw.agent import loop

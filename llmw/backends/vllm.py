@@ -30,7 +30,6 @@ class VllmBackend(SubprocessBackend):
         Gauges:   num_requests_running, num_requests_waiting, gpu_cache_usage_perc
         Histograms (avg = sum/count): time_to_first_token, time_per_output_token, e2e_request_latency
         """
-        import re
         try:
             r = requests.get(f"http://127.0.0.1:{state.port}/metrics", timeout=3)
             r.raise_for_status()

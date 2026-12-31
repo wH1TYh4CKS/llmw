@@ -8,8 +8,8 @@ import pytest
 
 from llmw import cli, downloader, hardware, hub_search, preempt
 from llmw.tui.app import LlmwTui
-from llmw.tui.models import GpuSnapshot, Ok
 from llmw.tui.glue import serving_state
+from llmw.tui.models import GpuSnapshot, Ok
 from tests._stack import Stack
 from tests.test_dashboard_widgets import StubWorkers, settled
 from tests.test_nvml_gaps import fail, nvml

@@ -5,9 +5,10 @@ import json
 import os
 import shutil
 import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from huggingface_hub import HfApi, snapshot_download
 from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
@@ -89,6 +90,7 @@ def fetch_repo_metadata(repo: str, revision: str = "main") -> dict[str, Any]:
 def derive_entry(repo: str, revision: str = "main") -> ModelEntry:
     """Inspect HF metadata and produce a ModelEntry without downloading."""
     import hashlib
+
     from llmw.catalog import _extract_moe, _infer_tool_parser_from_template
 
     meta = fetch_repo_metadata(repo, revision)

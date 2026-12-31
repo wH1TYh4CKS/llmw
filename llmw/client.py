@@ -1,9 +1,9 @@
 """Thin HTTP client for the admin daemon. Used by the CLI when daemon is up."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
-import json
 import requests
 
 from llmw.config import ADMIN_PORT

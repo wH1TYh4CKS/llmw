@@ -24,9 +24,10 @@ import json
 import subprocess
 import sys
 import time
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import tomllib
 
 GLOBAL_CONFIG = Path.home() / ".config" / "llmw" / "roles.toml"
 PROJECT_CONFIG = ".llmw.toml"

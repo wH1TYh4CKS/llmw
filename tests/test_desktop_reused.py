@@ -13,7 +13,7 @@ import pytest
 from llmw import cli, preempt
 from llmw.backends import base
 from tests.test_desktop import stack, system  # noqa: F401  (fixtures)
-from tests.test_desktop_rework import OTHER_BOOT, active, owe_desktop, start_time
+from tests.test_desktop_rework import OTHER_BOOT, active, owe_desktop
 
 POPEN = subprocess.Popen  # Stack replaces subprocess.Popen; these stand-ins need the real one
 THREAD = ("import threading, time\n"

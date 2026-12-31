@@ -14,14 +14,24 @@ methods are single delegations to this module.
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Protocol, TypeVar
+from collections.abc import Callable
+from typing import Any, Protocol, TypeVar
 
 import requests
 
 from llmw.client import AdminClient
 from llmw.tui import glue
 from llmw.tui.logs import Timer, log_call
-from llmw.tui.models import DeployPlan, Err, GpuSnapshot, GpuStatic, ModelRow, Ok, Result, ServingState
+from llmw.tui.models import (
+    DeployPlan,
+    Err,
+    GpuSnapshot,
+    GpuStatic,
+    ModelRow,
+    Ok,
+    Result,
+    ServingState,
+)
 
 T = TypeVar("T")
 

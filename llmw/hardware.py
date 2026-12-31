@@ -5,7 +5,7 @@ HardwareProfile is the single source of truth handed to autoconfig. No torch.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 try:

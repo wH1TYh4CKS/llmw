@@ -5,7 +5,11 @@ import json
 
 import httpx
 import pytest
-from huggingface_hub.errors import GatedRepoError, HfHubHTTPError, RepositoryNotFoundError
+from huggingface_hub.errors import (
+    GatedRepoError,
+    HfHubHTTPError,
+    RepositoryNotFoundError,
+)
 
 from llmw import catalog, cli, downloader
 from llmw.catalog import ModelEntry

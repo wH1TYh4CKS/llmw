@@ -5,7 +5,7 @@ import stat
 
 import pytest
 
-from llmw import cli, daemon, tokens
+from llmw import cli, tokens
 from llmw.tui.screens import deploy
 from tests._stack import KEY, Stack
 
@@ -143,6 +143,7 @@ def test_follow_masked_hides_an_old_key_that_arrives_in_pieces(stack, tmp_path):
 async def test_deploy_screen_never_shows_a_key_that_arrives_in_two_writes(tmp_path, stack):
     """A key of the user's own shape would not be caught by the pattern, so the stored one is such a key."""
     from textual.widgets import Static
+
     from llmw.tui.models import DeployPlan, Ok, ServingState
     from llmw.tui.screens.deploy import DeployWizard
     from tests.test_screens_flow import Host, settle

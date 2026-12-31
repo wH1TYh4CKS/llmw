@@ -13,20 +13,37 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import requests
 from huggingface_hub.utils import HfHubHTTPError
 
-from llmw import autoconfig, catalog, chat, downloader, hardware, hub_search, preempt, service, tokens
+from llmw import (
+    autoconfig,
+    catalog,
+    chat,
+    downloader,
+    hardware,
+    hub_search,
+    preempt,
+    service,
+    tokens,
+)
 from llmw.backends import backend_for_engine, get_active_backend, select_engine
 from llmw.backends.base import ServerStateUnknown, SubprocessBackend
 from llmw.client import AdminClient
 from llmw.config import (
-    ADMIN_PORT, ADVERTISED_HOST, BIND_HOST, LOG_DIR, PID_FILE, RUN_DIR,
-    SERVE_PORT, ensure_dirs,
+    ADMIN_PORT,
+    ADVERTISED_HOST,
+    BIND_HOST,
+    LOG_DIR,
+    PID_FILE,
+    RUN_DIR,
+    SERVE_PORT,
+    ensure_dirs,
 )
 from llmw.config import GPU_LABELS as config_gpu_labels
 
@@ -607,7 +624,7 @@ def cmd_use(args: argparse.Namespace) -> int:
 
 
 @contextmanager
-def _signals_interrupt(desktop: "_Desktop") -> Iterator[None]:
+def _signals_interrupt(desktop: _Desktop) -> Iterator[None]:
     """While the desktop is owed, SIGTERM and SIGHUP end the command like Ctrl-C does."""
     old: dict[int, Any] = {}
     raised = False

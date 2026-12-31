@@ -52,7 +52,7 @@ class Workspace:
     root: Path
 
     @classmethod
-    def at(cls, path: str | os.PathLike[str] | None = None) -> "Workspace":
+    def at(cls, path: str | os.PathLike[str] | None = None) -> Workspace:
         return cls(Path(path or Path.cwd()).expanduser().resolve())
 
     def resolve(self, relative: str) -> Path:

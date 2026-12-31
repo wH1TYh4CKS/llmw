@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from typing import Any
 
 import requests
 
 from llmw.backends import get_active_backend
 from llmw.client import AdminClient
-from llmw.config import ADVERTISED_HOST, SERVE_PORT
+from llmw.config import SERVE_PORT
 from llmw.tokens import get_api_token, mask_text
 
 
@@ -34,7 +33,6 @@ def _active_repo(client: AdminClient | None) -> str | None:
             return _running_repo(st) if st.get("healthy") is not False else None
         except Exception:
             return None
-    from llmw.backends import get_active_backend
     backend = get_active_backend()
     st = backend.status() if backend else {"running": False}
     return _running_repo(st)

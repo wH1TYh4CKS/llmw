@@ -11,8 +11,8 @@ from textual.app import App
 
 from llmw.tui.app import LlmwTui
 from llmw.tui.glue import gpu_snapshot, serving_state
-from llmw.tui.screens.dashboard import serving_text as _serving_line
 from llmw.tui.models import Err, Ok, ServingState
+from llmw.tui.screens.dashboard import serving_text as _serving_line
 from llmw.tui.workers import DAEMON_DOWN
 
 asyncio_test = pytest.mark.asyncio

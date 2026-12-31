@@ -1,7 +1,6 @@
-import pytest
 
-from llmw.tui.screens import model_list, deploy
-from llmw.tui.models import ModelRow, DeployPlan, ServingState
+from llmw.tui.models import DeployPlan, ModelRow, ServingState
+from llmw.tui.screens import deploy, model_list
 
 
 def row(**kw):

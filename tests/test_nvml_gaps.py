@@ -8,8 +8,8 @@ import pytest
 
 from llmw import cli, hardware
 from llmw.tui.app import LlmwTui
-from llmw.tui.models import GpuSnapshot, Ok
 from llmw.tui.glue import gpu_snapshot, serving_state
+from llmw.tui.models import GpuSnapshot, Ok
 from tests._stack import Stack
 from tests.test_dashboard_widgets import StubWorkers, settled
 

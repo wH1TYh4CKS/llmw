@@ -12,7 +12,15 @@ import pytest
 from llmw import cli, preempt
 from llmw.backends import base
 from tests.test_desktop import signals, stack, system  # noqa: F401  (fixtures)
-from tests.test_desktop_rework import OTHER_BOOT, active, alive, boot_id, owe_desktop, sleeper, start_time  # noqa: F401
+from tests.test_desktop_rework import (  # noqa: F401
+    OTHER_BOOT,
+    active,
+    alive,
+    boot_id,
+    owe_desktop,
+    sleeper,
+    start_time,
+)
 
 DEAD = 999999999
 

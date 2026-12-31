@@ -22,13 +22,13 @@ import json
 import logging
 import signal
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pathlib import Path
 from huggingface_hub.utils import HfHubHTTPError
 from pydantic import BaseModel, Field
 

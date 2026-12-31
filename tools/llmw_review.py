@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 import time
 import urllib.error
@@ -28,7 +27,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import llmw_roles  # noqa: E402  (lives beside this script, not on the path)
+import llmw_roles
 
 SYSTEM = (
     "You are a code reviewer. Report only real defects: crashes, data "

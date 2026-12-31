@@ -6,11 +6,19 @@ is absorbed here so widgets depend on `models` alone.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from llmw.tui.models import (
-    Baseline, DeployPlan, DownloadProgress, GpuCard, GpuProc, GpuSnapshot,
-    GpuStatic, ModelRow, ServingState,
+    Baseline,
+    DeployPlan,
+    DownloadProgress,
+    GpuCard,
+    GpuProc,
+    GpuSnapshot,
+    GpuStatic,
+    ModelRow,
+    ServingState,
 )
 
 NOT_DOWNLOADED = "not downloaded — run `llmw pull {repo}`"

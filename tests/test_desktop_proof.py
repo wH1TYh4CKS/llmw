@@ -9,8 +9,7 @@ import signal
 
 import pytest
 
-from llmw import preempt, recover
-from llmw import cli
+from llmw import cli, preempt, recover
 from llmw.backends import base
 from llmw.backends.vllm import VllmBackend
 from tests.test_desktop import signals, stack, system  # noqa: F401  (fixtures)
@@ -235,9 +234,8 @@ def test_every_line_between_popen_and_the_end_of_start(monkeypatch, capsys, stac
         system.asked.clear()
         desktop = cli._Desktop(due=True)
         backend = VllmBackend()  # an event on the lock's own line leaves the old lock taken
-        with pytest.raises(BaseException):
-            with cli._signals_interrupt(desktop):
-                run(n, backend)
+        with pytest.raises(BaseException), cli._signals_interrupt(desktop):
+            run(n, backend)
         stopped = spawned[0].poll() is not None
         preempt.restore(verbose=False)
         started = "start" in system.asked

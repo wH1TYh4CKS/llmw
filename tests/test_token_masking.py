@@ -10,8 +10,8 @@ import json
 import pytest
 
 from llmw import catalog, cli
-from llmw.backends.base import ActiveState
 from llmw.autoconfig import LaunchPlan
+from llmw.backends.base import ActiveState
 from llmw.catalog import ModelEntry
 from tests._stack import KEY, Stack
 
@@ -90,6 +90,7 @@ def test_the_command_line_tool_prints_no_key(stack, capsys):
 @pytest.mark.asyncio
 async def test_deploy_screen_log_window_hides_the_key(stack):
     from textual.widgets import Static
+
     from llmw.tui.models import DeployPlan, Ok, ServingState
     from llmw.tui.screens.deploy import DeployWizard
     from tests.test_screens_flow import Host, settle

@@ -9,9 +9,9 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from collections.abc import Iterable
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Deque, Iterable
 
 from llmw.config import LOG_DIR, ensure_dirs
 
@@ -28,7 +28,7 @@ class RingHandler(logging.Handler):
 
     def __init__(self, size: int = RING_SIZE) -> None:
         super().__init__()
-        self.lines: Deque[str] = deque(maxlen=size)
+        self.lines: deque[str] = deque(maxlen=size)
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -99,7 +99,7 @@ class Timer:
         self.started = 0.0
         self.ms = 0.0
 
-    def __enter__(self) -> "Timer":
+    def __enter__(self) -> Timer:
         self.started = time.perf_counter()
         return self
 

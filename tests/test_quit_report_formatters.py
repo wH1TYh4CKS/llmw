@@ -1,9 +1,8 @@
 import time
-from pathlib import Path
 
+from llmw.tui.models import GpuCard, GpuProc, GpuSnapshot, GpuStatic, ServingState
 from llmw.tui.screens import quit as quit_screen
 from llmw.tui.screens import report
-from llmw.tui.models import GpuCard, GpuProc, GpuSnapshot, GpuStatic, ServingState
 
 
 def card(**kw):

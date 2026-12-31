@@ -24,7 +24,14 @@ from typing import IO, Any
 
 import requests
 
-from llmw.config import ACTIVE_FILE, LOG_DIR, RUN_DIR, SERVE_PID_FILE, SERVE_PORT, ensure_dirs
+from llmw.config import (
+    ACTIVE_FILE,
+    LOG_DIR,
+    RUN_DIR,
+    SERVE_PID_FILE,
+    SERVE_PORT,
+    ensure_dirs,
+)
 from llmw.tokens import mask_args, open_private
 
 try:

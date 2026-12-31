@@ -15,8 +15,9 @@ it is unavoidable — it is the only signal that separates "loading" from "dead"
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping
+from typing import Any
 
 ALLOW_NO_ACTIVE = "no model holds active.json"
 ALLOW_DEAD_PID = "active.json is stale — its pid is gone"

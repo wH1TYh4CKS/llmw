@@ -5,7 +5,6 @@ import pytest
 
 from llmw.tui import logs, probe
 
-
 # --- probe tests ---
 
 def test_no_active_allowed():

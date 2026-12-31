@@ -14,7 +14,17 @@ import pytest
 from textual.app import App
 from textual.widgets import Button, DataTable
 
-from llmw.tui.models import Baseline, DeployPlan, Err, GpuCard, GpuProc, GpuSnapshot, ModelRow, Ok, ServingState
+from llmw.tui.models import (
+    Baseline,
+    DeployPlan,
+    Err,
+    GpuCard,
+    GpuProc,
+    GpuSnapshot,
+    ModelRow,
+    Ok,
+    ServingState,
+)
 from llmw.tui.screens.deploy import DeployWizard
 from llmw.tui.screens.model_list import ModelList
 from llmw.tui.screens.quit import QuitScreen

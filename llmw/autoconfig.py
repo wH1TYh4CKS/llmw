@@ -22,8 +22,12 @@ from typing import Any
 
 from llmw.catalog import ModelEntry
 from llmw.config import (
-    BIND_HOST, GPU_UTIL_MAX, GPU_UTIL_MIN, GPU_UTIL_PP_CAP,
-    SERVE_PORT, VRAM_HEADROOM_GB,
+    BIND_HOST,
+    GPU_UTIL_MAX,
+    GPU_UTIL_MIN,
+    GPU_UTIL_PP_CAP,
+    SERVE_PORT,
+    VRAM_HEADROOM_GB,
 )
 from llmw.hardware import HardwareProfile
 from llmw.tokens import mask_args, mask_env

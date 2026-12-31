@@ -6,8 +6,9 @@ NVLink + tensor-parallel means weights pool across GPUs, so we use total VRAM.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Iterable
+from typing import Any
 
 import requests
 from huggingface_hub import HfApi

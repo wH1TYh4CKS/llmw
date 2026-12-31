@@ -15,7 +15,15 @@ from textual.widgets import Footer, Header
 from textual.worker import Worker, WorkerState
 
 from llmw.tui import glue, logs
-from llmw.tui.models import Baseline, Err, GpuSnapshot, GpuStatic, ModelRow, Ok, ServingState
+from llmw.tui.models import (
+    Baseline,
+    Err,
+    GpuSnapshot,
+    GpuStatic,
+    ModelRow,
+    Ok,
+    ServingState,
+)
 from llmw.tui.screens.dashboard import Dashboard
 from llmw.tui.screens.deploy import DeployWizard
 from llmw.tui.screens.model_list import ModelList

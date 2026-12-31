@@ -54,9 +54,10 @@ def test_python_llama_server_keeps_the_flag(stack):
 
 
 def test_no_key_on_the_network_is_still_refused(monkeypatch):
+    from pathlib import Path
+
     from llmw import autoconfig
     from llmw.catalog import ModelEntry
-    from pathlib import Path
     from tests._stack import hardware
     entry = ModelEntry(repo="o/m", size_gb=1.0, runtime="native", binary="/bin/true", context_length=4096)
     with pytest.raises(ValueError, match="api key"):

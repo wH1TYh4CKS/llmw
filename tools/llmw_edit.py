@@ -26,13 +26,12 @@ import re
 import subprocess
 import sys
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import llmw_roles  # noqa: E402  (lives beside this script, not on the path)
-
+import llmw_roles
 
 SYSTEM_PROMPT_DIFF = (
     "You are a precise Python code editor. Output ONLY a unified diff. "

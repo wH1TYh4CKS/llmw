@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from llmw import autoconfig, catalog, cli, client, downloader, hardware, preempt, tokens
+from llmw import autoconfig, catalog, cli, client, downloader, preempt
 from llmw.backends import base
 from tests._stack import Stack
 

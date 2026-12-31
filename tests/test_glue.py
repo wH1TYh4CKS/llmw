@@ -1,10 +1,23 @@
 from llmw.tui.glue import (
-    gpu_snapshot, gpu_card, gpu_statics, serving_state, model_rows,
-    deployability, model_row, deploy_plan, baseline, released,
+    baseline,
+    deploy_plan,
+    deployability,
+    gpu_card,
+    gpu_snapshot,
+    gpu_statics,
+    model_row,
+    model_rows,
+    released,
+    serving_state,
 )
 from llmw.tui.models import (
-    GpuProc, GpuCard, GpuSnapshot, GpuStatic, ServingState, ModelRow,
-    DeployPlan, Baseline,
+    Baseline,
+    GpuCard,
+    GpuProc,
+    GpuSnapshot,
+    GpuStatic,
+    ModelRow,
+    ServingState,
 )
 
 

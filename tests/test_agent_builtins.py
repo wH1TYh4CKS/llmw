@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from llmw.agent.builtins import MAX_OUTPUT_CHARS, Workspace, blocked_command, default_registry, truncate
+from llmw.agent.builtins import (
+    MAX_OUTPUT_CHARS,
+    Workspace,
+    blocked_command,
+    default_registry,
+    truncate,
+)
 from llmw.agent.tools import ToolCall
 
 

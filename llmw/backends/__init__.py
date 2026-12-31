@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from llmw.backends.base import ActiveState, SubprocessBackend  # noqa: F401
+from llmw.backends.base import ActiveState, SubprocessBackend
 from llmw.backends.llama_cpp import LlamaCppBackend
 from llmw.backends.vllm import VllmBackend
 
-__all__ = ["ActiveState", "SubprocessBackend", "VllmBackend", "LlamaCppBackend",
-           "select_engine", "get_active_backend"]
+__all__ = [
+    "ActiveState",
+    "LlamaCppBackend",
+    "SubprocessBackend",
+    "VllmBackend",
+    "get_active_backend",
+    "select_engine",
+]
 
 
 def select_engine(entry: Any, override: str | None = None) -> str:
